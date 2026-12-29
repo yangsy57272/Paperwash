@@ -1,0 +1,33 @@
+#define main paperwash_app_main
+#import "../Sources/main.m"
+#undef main
+
+@interface TestStudio : AppDelegate
+@end
+@implementation TestStudio
+- (void)saveProfile {}
+- (void)applyAppearance {}
+- (void)publishWebsitePolicy {}
+- (void)buildStudio {}
+- (void)updateLiveUI {}
+- (void)updateAppearanceControls {}
+@end
+static void Check(BOOL condition, NSString *message){if(!condition){NSLog(@"FAIL: %@",message);exit(1);}}
+int main(){@autoreleasepool{
+    Check(PWValidTime(@"00:00")&&PWValidTime(@"23:59")&&!PWValidTime(@"9:00")&&!PWValidTime(@"24:00"),@"time validation");
+    NSDateComponents *components=[NSDateComponents new];components.year=2026;components.month=1;components.day=15;components.hour=23;components.minute=30;
+    NSDate *late=[NSCalendar.currentCalendar dateFromComponents:components];
+    Check(PWTimeMatches(@"22:00",@"06:00",late)&&!PWTimeMatches(@"09:00",@"17:00",late),@"overnight schedule");
+    Check([PWNormalizeDomains(@"https://google.com/search, *.example.org\nGOOGLE.COM\ninvalid") isEqual:@[@"google.com",@"example.org"]],@"deduplicated domain parsing");
+    NSArray *allowed=@[@{@"id":@"chrome",@"name":@"Chrome"}];
+    Check(!PWAppBlocked(2,allowed,@"chrome")&&PWAppBlocked(2,allowed,@"game")&&PWAppBlocked(1,allowed,@"chrome")&&!PWAppBlocked(2,@[],@"game"),@"app allow and block lists");
+    WorkspaceData *data=[WorkspaceData new];NSMutableDictionary *study=PWWorkspace(@"Study",@"book",0,YES),*creative=PWWorkspace(@"Creative",@"sparkle",1,NO);data.workspaces=[@[study,creative] mutableCopy];data.selectedID=study[@"id"];data.activity=[NSMutableDictionary dictionary];data.limits=[NSMutableArray array];data.tracking=YES;
+    NSMutableDictionary *day=[data today];day[@"apps"]=@{@"game":@{@"seconds":@1800,@"name":@"Game"}};[data.limits addObject:[@{@"id":@"game",@"name":@"Game",@"minutes":@30} mutableCopy]];Check([data appOverLimit:@"game"],@"daily app limit");data.tracking=NO;Check(![data appOverLimit:@"game"],@"tracking opt-out");
+    TestStudio *studio=[TestStudio new];studio.data=data;study[@"appMode"]=@2;study[@"apps"]=allowed;studio.focusPhase=1;studio.focusEnd=[NSDate dateWithTimeIntervalSinceNow:100];
+    Check(![studio shouldBlock:@"chrome"]&&[studio shouldBlock:@"game"],@"active workspace rules");studio.appLockActive=YES;studio.lockedApp=@{@"id":@"chrome"};Check(![studio shouldBlock:@"chrome"]&&[studio shouldBlock:@"editor"],@"single-app lock");studio.appLockActive=NO;
+    study[@"strict"]=@YES;study[@"cooldown"]=@30;Check(![studio canEndFocus]&&studio.cooldownUntil.timeIntervalSinceNow>0,@"strict cooldown begins");studio.cooldownUntil=[NSDate dateWithTimeIntervalSinceNow:-1];Check([studio canEndFocus],@"strict cooldown expires");
+    study[@"breakMinutes"]=@5;studio.focusEnd=[NSDate dateWithTimeIntervalSinceNow:-1];[studio advanceFocus];Check(studio.focusPhase==2&&studio.focusEnd.timeIntervalSinceNow>0,@"focus transitions into break");studio.focusEnd=[NSDate dateWithTimeIntervalSinceNow:-1];[studio advanceFocus];Check(studio.focusPhase==0,@"break completes");
+    studio.paperRequested=YES;[studio temporaryColor:nil];Check(studio.pauseUntil.timeIntervalSinceNow>25,@"30-second true-color pause");[studio temporaryColor:nil];Check(studio.pauseUntil==nil,@"resume true-color pause");
+    [studio switchWorkspace:creative[@"id"] manual:YES];Check([data.selectedID isEqualToString:creative[@"id"]]&&!studio.paperRequested,@"workspace switches appearance and selected ID");
+    NSLog(@"PASS: workspace selection, app rules, focus and break, strict cooldown, app limits, schedule, domain parsing, temporary color.");return 0;
+}}
