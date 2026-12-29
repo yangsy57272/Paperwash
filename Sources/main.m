@@ -4,6 +4,8 @@
 #import <dlfcn.h>
 #import "WorkspaceData.h"
 #import "BrowserBridge.h"
+#import "FocusShield.h"
+#import <LocalAuthentication/LocalAuthentication.h>
 
 static NSColor *Ink(void) { return [NSColor colorWithSRGBRed:0.09 green:0.09 blue:0.09 alpha:1]; }
 static NSColor *Muted(void) { return [NSColor colorWithSRGBRed:0.42 green:0.42 blue:0.42 alpha:1]; }
@@ -427,7 +429,7 @@ static PaperButton *ActionButton(NSView *view,NSString *title,id target,SEL acti
 
 #import "StudioUI.h"
 
-static NSInteger const TabDisplay=0,TabFocus=1,TabAutomation=2,TabInsights=3;
+static NSInteger const TabDisplay=0,TabFocus=1,TabScreenTime=2,TabAutomation=3,TabInsights=4;
 
 @interface AppDelegate : NSObject <NSApplicationDelegate,NSWindowDelegate,NSMenuDelegate>
 @property WorkspaceData *data;
@@ -443,6 +445,7 @@ static NSInteger const TabDisplay=0,TabFocus=1,TabAutomation=2,TabInsights=3;
 @property BOOL paperRequested;
 @property NSDate *pauseUntil;
 @property BOOL screenLocked;
+@property BOOL screensSleeping;
 @property BOOL keepLocked;
 @property BOOL resumeOnLaunch;
 @property NSString *scheduleMatch;
@@ -453,6 +456,21 @@ static NSInteger const TabDisplay=0,TabFocus=1,TabAutomation=2,TabInsights=3;
 @property BOOL paperWasOn;
 @property NSDictionary *lockedApp;
 @property BOOL appLockActive,appLockReady;
+@property NSDate *appLockEnd;
+@property NSInteger guidedMinutes;
+@property PWFocusShield *shield;
+@property PWInputGuard *inputGuard;
+@property BOOL enhancedRequested,protectLimits,authenticating,previewShield;
+@property BOOL testingRestrictions;
+@property NSDate *previewUntil;
+@property LAContext *authContext;
+@property NSString *blockedIdentifier;
+@property NSRunningApplication *blockedApplication;
+@property NSMutableDictionary<NSString *,NSDate *> *emergencyOverrides;
+@property NSTextField *guardStatus,*guidedDurationField,*screenTimeOverview;
+@property PaperButton *guardButton;
+@property NSMutableDictionary<NSString *,NSTextField *> *limitUsageLabels;
+@property NSMutableDictionary<NSString *,NSTextField *> *limitStatusLabels;
 @property NSTimer *timer;
 @property NSDate *lastTick;
 @property NSInteger tickCount;
@@ -490,6 +508,15 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     self.keepLocked=[defaults objectForKey:@"keepPaperLocked"]?[defaults boolForKey:@"keepPaperLocked"]:YES;
     self.resumeOnLaunch=[defaults boolForKey:@"resumeWorkspace"];
     self.lockedApp=[defaults dictionaryForKey:@"lockedApp"];
+    self.guidedMinutes=[defaults integerForKey:@"guidedMinutes"];if(self.guidedMinutes<1)self.guidedMinutes=25;
+    self.protectLimits=[defaults objectForKey:@"protectScreenTime"]?[defaults boolForKey:@"protectScreenTime"]:YES;
+    self.enhancedRequested=[defaults boolForKey:@"enhancedScreenTime"];
+    self.emergencyOverrides=[NSMutableDictionary dictionary];self.shield=[PWFocusShield new];self.inputGuard=[PWInputGuard new];
+    __weak AppDelegate *weakSelf=self;
+    self.shield.onReturn=^{[weakSelf returnFromShield];};self.shield.onEmergency=^{[weakSelf emergencyAccess];};
+    self.inputGuard.shouldSuppress=^BOOL{AppDelegate *strongSelf=weakSelf;if(!strongSelf||strongSelf.screenLocked||strongSelf.authenticating)return NO;NSRunningApplication *app=NSWorkspace.sharedWorkspace.frontmostApplication;return app.activationPolicy==NSApplicationActivationPolicyRegular&&[strongSelf shouldBlock:app.bundleIdentifier];};
+    self.inputGuard.onBlockedInput=^{[weakSelf enforceAppRules:NSWorkspace.sharedWorkspace.frontmostApplication];};
+    if(self.enhancedRequested)[self.inputGuard start];
     self.workspaceEngaged=self.resumeOnLaunch;self.paperRequested=self.resumeOnLaunch && [self.profile[@"paperEnabled"] boolValue];
     self.status=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];self.menu=[NSMenu new];self.menu.delegate=self;self.status.menu=self.menu;
     self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,1110,730) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
@@ -502,6 +529,10 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     NSNotificationCenter *workspace=NSWorkspace.sharedWorkspace.notificationCenter;
     [workspace addObserver:self selector:@selector(applicationActivated:) name:NSWorkspaceDidActivateApplicationNotification object:nil];
     [workspace addObserver:self selector:@selector(applicationActivated:) name:NSWorkspaceDidLaunchApplicationNotification object:nil];
+    [workspace addObserver:self selector:@selector(screenSleep:) name:NSWorkspaceScreensDidSleepNotification object:nil];
+    [workspace addObserver:self selector:@selector(screenWake:) name:NSWorkspaceScreensDidWakeNotification object:nil];
+    [workspace addObserver:self selector:@selector(screenSleep:) name:NSWorkspaceWillSleepNotification object:nil];
+    [workspace addObserver:self selector:@selector(screenWake:) name:NSWorkspaceDidWakeNotification object:nil];
     [NSDistributedNotificationCenter.defaultCenter addObserver:self selector:@selector(screenDidLock:) name:@"com.apple.screenIsLocked" object:nil];
     [NSDistributedNotificationCenter.defaultCenter addObserver:self selector:@selector(screenDidUnlock:) name:@"com.apple.screenIsUnlocked" object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(displayChanged:) name:NSApplicationDidChangeScreenParametersNotification object:nil];
@@ -509,8 +540,11 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     NSArray *arguments=NSProcessInfo.processInfo.arguments;
     NSUInteger renderIndex=[arguments indexOfObject:@"--render-preview"];
     if(renderIndex!=NSNotFound&&renderIndex+1<arguments.count){[self renderPreview:arguments[renderIndex+1]];return;}
+    NSUInteger restrictionTestIndex=[arguments indexOfObject:@"--restriction-self-test"];
+    if(restrictionTestIndex!=NSNotFound&&restrictionTestIndex+1<arguments.count){[self runRestrictionSelfTest:arguments[restrictionTestIndex+1]];return;}
     [self publishWebsitePolicy];
     if([arguments containsObject:@"--self-test"]){[self runSelfTest];return;}
+    if([arguments containsObject:@"--shield-self-test"]){[self runShieldSelfTest];return;}
     if(![NSProcessInfo.processInfo.arguments containsObject:@"--quiet"])dispatch_async(dispatch_get_main_queue(),^{[self showStudio:nil];});
     [self evaluateSchedule];
 }
@@ -520,13 +554,47 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     NSMutableDictionary *p=self.profile;p[@"appearance"]=@{@"desaturate":@1,@"warmth":@0,@"matte":@.21,@"grain":@.22,@"dim":@.07,@"preset":@0};p[@"apps"]=@[@{@"id":@"com.google.Chrome",@"name":@"Google Chrome"},@{@"id":@"com.apple.Preview",@"name":@"Preview"},@{@"id":@"com.apple.Notes",@"name":@"Notes"}];p[@"appMode"]=@2;p[@"domains"]=@[@"google.com",@"example.org"];p[@"webMode"]=@2;p[@"autoApps"]=@[];p[@"monitors"]=@{};
     for(NSInteger i=0;i<7;i++){NSDate *date=[NSCalendar.currentCalendar dateByAddingUnit:NSCalendarUnitDay value:i-6 toDate:NSDate.date options:0];NSMutableDictionary *day=[self.data dayForDate:date];day[@"focus"]=@((35+i*9+(i%3)*20)*60);if(i==6){day[@"sessions"]=@3;day[@"interruptions"]=@2;day[@"apps"]=@{@"chrome":@{@"name":@"Google Chrome",@"seconds":@5100},@"notes":@{@"name":@"Notes",@"seconds":@1800},@"preview":@{@"name":@"Preview",@"seconds":@1260}};}}
     [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
-    NSArray *names=@[@"appearance",@"focus",@"automation",@"insights"];
-    for(NSInteger i=0;i<4;i++){
+    self.data.limits=[@[[ @{@"id":@"example.social",@"name":@"Social",@"minutes":@20,@"enabled":@YES,@"scheduleEnabled":@NO,@"temporaryUntil":@0} mutableCopy],[@{@"id":@"example.video",@"name":@"Video",@"minutes":@45,@"enabled":@YES,@"scheduleEnabled":@YES,@"blockedStart":@"22:00",@"blockedEnd":@"07:00"} mutableCopy]] mutableCopy];self.data.limitUsage=[@{PWDateKey(NSDate.date):@{@"example.social":@1200,@"example.video":@720}} mutableCopy];
+    NSArray *names=@[@"appearance",@"focus",@"screen-time",@"automation",@"insights"];
+    for(NSInteger i=0;i<5;i++){
         self.tab=i;[self buildStudio];[self.root layoutSubtreeIfNeeded];[self.root displayIfNeeded];
         NSBitmapImageRep *rep=[self.root bitmapImageRepForCachingDisplayInRect:self.root.bounds];[self.root cacheDisplayInRect:self.root.bounds toBitmapImageRep:rep];
         NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];[png writeToFile:[directory stringByAppendingPathComponent:[names[i] stringByAppendingString:@".png"]] atomically:YES];
     }
+    [self.shield showApp:@"Example app" reason:@"Daily limit reached" until:[NSDate dateWithTimeIntervalSinceNow:90*60] returnTitle:@"Return to your workspace"];
+    NSView *shieldView=self.shield.windows.firstObject.contentView;[shieldView layoutSubtreeIfNeeded];[shieldView displayIfNeeded];NSBitmapImageRep *shieldRep=[shieldView bitmapImageRepForCachingDisplayInRect:shieldView.bounds];[shieldView cacheDisplayInRect:shieldView.bounds toBitmapImageRep:shieldRep];[[shieldRep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[directory stringByAppendingPathComponent:@"shield.png"] atomically:YES];[self.shield dismiss];
     exit(0);
+}
+- (void)runRestrictionSelfTest:(NSString *)path {
+    self.testingRestrictions=YES;[self.timer invalidate];self.workspaceEngaged=NO;self.paperRequested=NO;[self.paper setActive:NO];self.data.activity=[NSMutableDictionary dictionary];self.data.limitUsage=[NSMutableDictionary dictionary];self.data.tracking=NO;
+    NSURL *url=[NSURL fileURLWithPath:path];NSDictionary *record=PWAppRecord(url);if(!record){NSLog(@"Missing disposable test application");exit(1);}
+    NSMutableDictionary *limit=[record mutableCopy];limit[@"minutes"]=@0;limit[@"enabled"]=@YES;limit[@"temporaryUntil"]=@([NSDate.date timeIntervalSince1970]+30);self.data.limits=[@[limit] mutableCopy];
+    NSWorkspaceOpenConfiguration *configuration=[NSWorkspaceOpenConfiguration configuration];configuration.activates=YES;
+    [NSWorkspace.sharedWorkspace openApplicationAtURL:url configuration:configuration completionHandler:^(NSRunningApplication *application,NSError *error){dispatch_async(dispatch_get_main_queue(),^{
+        if(error||!application){NSLog(@"Probe app launch failed: %@",error);exit(1);}
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(.8*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            BOOL activationTriggered=self.shield.visible&&[self.blockedIdentifier isEqualToString:record[@"id"]];if(!activationTriggered)[self enforceAppRules:application];
+            BOOL key=NO;for(NSWindow *window in self.shield.windows)key|=window.keyWindow;BOOL ownFront=[NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier isEqualToString:PaperwashBundleID];BOOL first=self.shield.visible&&[self.blockedIdentifier isEqualToString:record[@"id"]]&&key&&ownFront;NSLog(@"Probe restricted on activation notification=%d, shield=%d, app hidden=%d, shield key=%d, Paperwash frontmost=%d, active=%d",activationTriggered,first,application.hidden,key,ownFront,NSApp.active);
+            self.lastAllowedApp=nil;[self returnFromShield];BOOL returned=!self.shield.visible;
+            [application unhide];[application activateWithOptions:NSApplicationActivateIgnoringOtherApps];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(.8*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+                BOOL reactivationTriggered=self.shield.visible&&[self.blockedIdentifier isEqualToString:record[@"id"]];if(!reactivationTriggered)[self enforceAppRules:application];BOOL reblocked=self.shield.visible;BOOL reblockKey=NO;for(NSWindow *window in self.shield.windows)reblockKey|=window.keyWindow;reblocked &= reblockKey;
+                limit[@"temporaryUntil"]=@0;[self refreshShield];BOOL expired=!self.shield.visible&&![self shouldBlock:record[@"id"]];[application terminate];[self.shield dismiss];
+                NSLog(@"Probe reactivation notification=%d; return=%d; reblocked=%d; expiry release=%d",reactivationTriggered,returned,reblocked,expired);BOOL result=first&&returned&&reblocked&&expired&&activationTriggered&&reactivationTriggered;NSLog(@"Paperwash app restriction integration: %@",result?@"PASS":@"FAIL");exit(result?0:1);
+            });
+        });
+    });}];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(12*NSEC_PER_SEC)),dispatch_get_main_queue(),^{[self.shield dismiss];for(NSRunningApplication *app in [NSRunningApplication runningApplicationsWithBundleIdentifier:record[@"id"]])[app terminate];NSLog(@"Restriction probe timed out");exit(1);});
+}
+- (void)runShieldSelfTest {
+    [self.timer invalidate];[self.paper setActive:NO];NSApplicationPresentationOptions previous=NSApp.presentationOptions;
+    [self.shield showApp:@"Example app" reason:@"Daily limit reached" until:[NSDate dateWithTimeIntervalSinceNow:2] returnTitle:@"Return to your workspace"];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(1.4*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        BOOL valid=self.shield.visible&&self.shield.windows.count==NSScreen.screens.count;
+        for(NSWindow *window in self.shield.windows){BOOL covered=window.visible&&!window.ignoresMouseEvents&&window.opaque&&window.level>NSScreenSaverWindowLevel-3;NSLog(@"Shield window visible=%d ignoresMouseEvents=%d opaque=%d level=%ld frame=%@",window.visible,window.ignoresMouseEvents,window.opaque,(long)window.level,NSStringFromRect(window.frame));valid &= covered;}
+        NSUInteger activeOptions=NSApp.presentationOptions;[self.shield dismiss];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.4*NSEC_PER_SEC)),dispatch_get_main_queue(),^{BOOL restored=NSApp.presentationOptions==previous;BOOL result=valid&&!self.shield.visible&&restored;NSLog(@"Paperwash shield self-test: %@ (presentation before %lu, during %lu, restored %lu)",result?@"PASS — fullscreen click-blocking windows, presentation restoration":@"FAIL",(unsigned long)previous,(unsigned long)activeOptions,(unsigned long)NSApp.presentationOptions);exit(result?0:1);});
+    });
 }
 - (void)runSelfTest {
     BOOL requested=self.paperRequested;self.paperRequested=YES;[self applyAppearance];
@@ -545,13 +613,13 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     [menu removeAllItems];NSMenuItem *open=[[NSMenuItem alloc]initWithTitle:@"Open Paperwash" action:@selector(showStudio:) keyEquivalent:@""];open.target=self;[menu addItem:open];[menu addItem:NSMenuItem.separatorItem];
     for(NSMutableDictionary *profile in self.data.workspaces){NSMenuItem *item=[[NSMenuItem alloc]initWithTitle:profile[@"name"] action:@selector(selectWorkspace:) keyEquivalent:@""];item.target=self;item.representedObject=profile[@"id"];item.state=[profile[@"id"] isEqualToString:self.data.selectedID]?NSControlStateValueOn:NSControlStateValueOff;item.enabled=YES;[menu addItem:item];}
     [menu addItem:NSMenuItem.separatorItem];
-    for(NSArray *action in @[@[self.paperRequested?@"Turn paper mode off":@"Turn paper mode on",NSStringFromSelector(@selector(togglePaper:))],@[self.pauseUntil?@"Resume paper appearance":@"Show true color for 30 seconds",NSStringFromSelector(@selector(temporaryColor:))],@[self.focusPhase?@"End focus session":@"Start focus session",NSStringFromSelector(@selector(toggleFocus:))],@[self.appLockActive?@"Unlock apps":@"Lock to selected app",NSStringFromSelector(@selector(toggleAppLock:))],@[@"Quit Paperwash",NSStringFromSelector(@selector(quit:))]]){
+    for(NSArray *action in @[@[self.paperRequested?@"Turn paper mode off":@"Turn paper mode on",NSStringFromSelector(@selector(togglePaper:))],@[self.pauseUntil?@"Resume paper appearance":@"Show true color for 30 seconds",NSStringFromSelector(@selector(temporaryColor:))],@[self.focusPhase?@"End focus session":@"Start focus session",NSStringFromSelector(@selector(toggleFocus:))],@[self.appLockActive?@"Unlock apps":@"Lock to selected app",NSStringFromSelector(@selector(toggleAppLock:))],@[@"Screen Time",NSStringFromSelector(@selector(openScreenTime:))],@[@"Quit Paperwash",NSStringFromSelector(@selector(quit:))]]){
         NSMenuItem *item=[[NSMenuItem alloc]initWithTitle:action[0] action:NSSelectorFromString(action[1]) keyEquivalent:@""];item.target=self;[menu addItem:item];
     }
 }
 - (void)buildStudio {
     self.root=[[NSView alloc]initWithFrame:NSMakeRect(0,0,1110,730)];self.root.wantsLayer=YES;self.root.layer.backgroundColor=Gray(.975).CGColor;self.window.contentView=self.root;
-    self.domainsField=nil;self.focusMinutesField=nil;self.breakMinutesField=nil;self.cooldownField=nil;self.scheduleStartField=nil;self.scheduleEndField=nil;self.limitText=nil;self.displayStatus=nil;self.sessionStatus=nil;self.clockLabel=nil;self.focusNote=nil;self.browserStatus=nil;self.lockLabel=nil;self.focusButton=nil;self.appLockButton=nil;self.appLockChoose=nil;self.insightFocus=nil;self.insightSessions=nil;self.insightDistractions=nil;self.insightWeekly=nil;self.weekChart=nil;self.usageList=nil;self.sliders=nil;self.preview=nil;
+    self.domainsField=nil;self.focusMinutesField=nil;self.breakMinutesField=nil;self.cooldownField=nil;self.scheduleStartField=nil;self.scheduleEndField=nil;self.guardStatus=nil;self.guardButton=nil;self.screenTimeOverview=nil;self.guidedDurationField=nil;self.limitUsageLabels=nil;self.limitStatusLabels=nil;self.limitText=nil;self.displayStatus=nil;self.sessionStatus=nil;self.clockLabel=nil;self.focusNote=nil;self.browserStatus=nil;self.lockLabel=nil;self.focusButton=nil;self.appLockButton=nil;self.appLockChoose=nil;self.insightFocus=nil;self.insightSessions=nil;self.insightDistractions=nil;self.insightWeekly=nil;self.weekChart=nil;self.usageList=nil;self.sliders=nil;self.preview=nil;
     NSView *sidebar=[[NSView alloc]initWithFrame:NSMakeRect(0,0,228,730)];sidebar.wantsLayer=YES;sidebar.layer.backgroundColor=Gray(.93).CGColor;[self.root addSubview:sidebar];
     NSTextField *wordmark=AddLabel(sidebar,@"paperwash.",30,NSFontWeightBold,Ink(),NSMakeRect(22,679,203,39));wordmark.font=[NSFont fontWithName:@"Georgia-Bold" size:29]?:wordmark.font;
     AddLabel(sidebar,@"WORKSPACES",10,NSFontWeightSemibold,Muted(),NSMakeRect(23,624,185,15));
@@ -572,14 +640,14 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     self.paperButton=ActionButton(self.root,@"Enable paper",self,@selector(togglePaper:),NSMakeRect(945,670,140,38),YES);
     self.pauseButton=ActionButton(self.root,@"True color",self,@selector(temporaryColor:),NSMakeRect(836,670,100,38),NO);
     self.displayStatus=AddLabel(self.root,@"",12,NSFontWeightMedium,Muted(),NSMakeRect(259,640,660,19));
-    NSArray *tabs=@[@"Appearance",@"Focus",@"Automation",@"Insights"];
-    for(NSInteger i=0;i<4;i++){
-        PaperButton *item=ActionButton(self.root,tabs[i],self,@selector(selectTab:),NSMakeRect(257+i*129,593,120,34),NO);item.tag=i;item.state=self.tab==i;item.font=[NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+    NSArray *tabs=@[@"Appearance",@"Focus",@"Screen Time",@"Automation",@"Insights"];
+    for(NSInteger i=0;i<5;i++){
+        PaperButton *item=ActionButton(self.root,tabs[i],self,@selector(selectTab:),NSMakeRect(257+i*106,593,101,34),NO);item.tag=i;item.state=self.tab==i;item.font=[NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
     }
     self.sessionStatus=AddLabel(self.root,@"",12,NSFontWeightMedium,Muted(),NSMakeRect(790,601,295,23));self.sessionStatus.alignment=NSTextAlignmentRight;
     RuleLine(self.root,NSMakeRect(257,581,828,1));
     NSView *body=[[NSView alloc]initWithFrame:NSMakeRect(257,42,828,524)];[self.root addSubview:body];
-    if(self.tab==TabDisplay)[self buildDisplay:body];else if(self.tab==TabFocus)[self buildFocus:body];else if(self.tab==TabAutomation)[self buildAutomation:body];else [self buildInsights:body];
+    if(self.tab==TabDisplay)[self buildDisplay:body];else if(self.tab==TabFocus)[self buildFocus:body];else if(self.tab==TabScreenTime)[self buildScreenTime:body];else if(self.tab==TabAutomation)[self buildAutomation:body];else [self buildInsights:body];
     AddLabel(self.root,@"⌃ ⌥ P  Paper     ·     ⌃ ⌥ C  True color     ·     ⌃ ⌥ L  App lock",11,NSFontWeightRegular,Muted(),NSMakeRect(258,10,620,20));
     [self updateLiveUI];
 }
@@ -634,6 +702,44 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     RuleLine(lock,NSMakeRect(20,120,373,1));AddLabel(lock,@"Daily app limits",18,NSFontWeightSemibold,Ink(),NSMakeRect(20,83,365,25));
     self.limitText=Wrap(lock,[self limitSummary],12,Muted(),NSMakeRect(20,47,373,34));ActionButton(lock,@"Manage limits…",self,@selector(manageLimits:),NSMakeRect(20,11,373,31),NO);
 }
+- (void)openScreenTime:(id)sender {self.tab=TabScreenTime;[self buildStudio];[self showStudio:nil];}
+- (void)buildScreenTime:(NSView *)body {
+    NSView *limits=Card(body,NSMakeRect(0,0,506,524));AddLabel(limits,@"Screen Time",23,NSFontWeightSemibold,Ink(),NSMakeRect(20,477,330,31));
+    self.screenTimeOverview=AddLabel(limits,@"Persistent app limits and scheduled restrictions",11,NSFontWeightMedium,Muted(),NSMakeRect(20,452,462,18));
+    ActionButton(limits,@"+  Add app",self,@selector(addScreenTimeLimit:),NSMakeRect(370,479,116,31),YES);
+    RuleLine(limits,NSMakeRect(20,435,466,1));
+    AddLabel(limits,@"APPLICATION",10,NSFontWeightSemibold,Muted(),NSMakeRect(20,410,190,15));AddLabel(limits,@"TODAY / LIMIT",10,NSFontWeightSemibold,Muted(),NSMakeRect(220,410,132,15));
+    self.limitUsageLabels=[NSMutableDictionary dictionary];self.limitStatusLabels=[NSMutableDictionary dictionary];
+    NSScrollView *scroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(16,65,474,336)];scroll.drawsBackground=NO;scroll.hasVerticalScroller=YES;scroll.autohidesScrollers=YES;
+    CGFloat height=MAX(336,self.data.limits.count*82);NSView *list=[[NSView alloc]initWithFrame:NSMakeRect(0,0,466,height)];scroll.documentView=list;[limits addSubview:scroll];
+    if(!self.data.limits.count){Wrap(list,@"Set a daily allowance for an app, block it during specified hours, or pause it temporarily. Once restricted, Paperwash displays an access shield until the allowed time.",13,Muted(),NSMakeRect(8,height-110,444,100));}
+    for(NSUInteger i=0;i<self.data.limits.count;i++){
+        NSDictionary *limit=self.data.limits[i];CGFloat y=height-81-i*82;NSString *identifier=limit[@"id"];
+        NSTextField *name=AddLabel(list,limit[@"name"],14,NSFontWeightSemibold,Ink(),NSMakeRect(7,y+48,192,23));name.lineBreakMode=NSLineBreakByTruncatingTail;
+        NSTextField *usage=AddLabel(list,@"",13,NSFontWeightMedium,Ink(),NSMakeRect(205,y+48,150,23));self.limitUsageLabels[identifier]=usage;
+        NSTextField *status=AddLabel(list,@"",11,NSFontWeightMedium,Muted(),NSMakeRect(7,y+20,346,22));status.lineBreakMode=NSLineBreakByTruncatingTail;self.limitStatusLabels[identifier]=status;
+        PaperButton *edit=ActionButton(list,@"Edit",self,@selector(editScreenTimeRow:),NSMakeRect(364,y+42,94,31),NO);edit.tag=i;
+        PaperButton *pause=ActionButton(list,[limit[@"temporaryUntil"] doubleValue]>NSDate.date.timeIntervalSince1970?@"Resume…":@"Pause…",self,@selector(pauseScreenTimeRow:),NSMakeRect(364,y+5,94,30),NO);pause.tag=i;
+        RuleLine(list,NSMakeRect(7,y,451,1));
+    }
+    [scroll.contentView scrollToPoint:NSMakePoint(0,MAX(0,height-336))];[scroll reflectScrolledClipView:scroll.contentView];
+    Wrap(limits,@"Daily counters reset at midnight. Blocked apps display a full-screen shield; you can return to other permitted apps.",11,Muted(),NSMakeRect(20,14,466,42));
+
+    NSView *protection=Card(body,NSMakeRect(523,282,305,242));AddLabel(protection,@"Protection",20,NSFontWeightSemibold,Ink(),NSMakeRect(18,196,270,28));
+    self.guardStatus=AddLabel(protection,@"Standard shield active",12,NSFontWeightMedium,Muted(),NSMakeRect(18,162,266,24));
+    Wrap(protection,@"Enhanced enforcement uses macOS Accessibility to suppress input to restricted apps before the shield appears.",12,Muted(),NSMakeRect(18,90,269,61));
+    self.guardButton=ActionButton(protection,@"Enable enhanced protection…",self,@selector(configureEnhancedProtection:),NSMakeRect(18,50,269,33),NO);
+    Toggle(protection,@"Authenticate limit changes",self.protectLimits,self,@selector(protectionChanged:),NSMakeRect(18,11,269,32));
+
+    NSView *guided=Card(body,NSMakeRect(523,0,305,265));AddLabel(guided,@"Guided App Lock",20,NSFontWeightSemibold,Ink(),NSMakeRect(18,220,266,28));
+    Wrap(guided,@"Choose one app in Focus. Other applications show a shield when accessed.",12,Muted(),NSMakeRect(18,170,269,44));
+    AddLabel(guided,@"Lock duration / min",12,NSFontWeightMedium,Ink(),NSMakeRect(18,137,163,20));self.guidedDurationField=Input(guided,[@(self.guidedMinutes) stringValue],NSMakeRect(195,130,92,30));
+    ActionButton(guided,@"Save duration",self,@selector(saveGuidedDuration:),NSMakeRect(18,90,269,31),NO);
+    ActionButton(guided,@"Try a 5-second shield",self,@selector(previewRestrictionShield:),NSMakeRect(18,49,269,32),YES);
+    ActionButton(guided,@"Open macOS Screen Time",self,@selector(openSystemScreenTime:),NSMakeRect(18,10,269,31),NO);
+    [self updateScreenTimeRows];
+}
+
 - (void)buildAutomation:(NSView *)body {
     NSView *schedule=Card(body,NSMakeRect(0,268,404,256));AddLabel(schedule,@"Daily schedule",21,NSFontWeightSemibold,Ink(),NSMakeRect(20,210,364,29));Wrap(schedule,@"Automatically switch to this workspace at the selected time, every day.",12,Muted(),NSMakeRect(20,165,364,35));
     AddLabel(schedule,@"START",10,NSFontWeightSemibold,Muted(),NSMakeRect(20,135,160,15));AddLabel(schedule,@"END",10,NSFontWeightSemibold,Muted(),NSMakeRect(210,135,160,15));
@@ -660,7 +766,7 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     ActionButton(goals,@"Save goals",self,@selector(saveGoals:),NSMakeRect(270,23,115,30),YES);Toggle(goals,@"Track local activity",self.data.tracking,self,@selector(trackingChanged:),NSMakeRect(414,23,198,31));ActionButton(goals,@"Clear history…",self,@selector(clearActivity:),NSMakeRect(625,23,183,31),NO);AddLabel(goals,@"Activity stays on this Mac",12,NSFontWeightRegular,Muted(),NSMakeRect(414,60,390,18));
     [self updateInsights];
 }
-- (void)saveProfile {[self.data save];}
+- (void)saveProfile {if(!self.testingRestrictions)[self.data save];}
 - (void)selectWorkspace:(id)sender {
     NSString *identifier=[sender isKindOfClass:NSMenuItem.class]?[sender representedObject]:self.data.workspaces[[sender tag]][@"id"];
     [self switchWorkspace:identifier manual:YES];
@@ -668,8 +774,8 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
 - (void)switchWorkspace:(NSString *)identifier manual:(BOOL)manual {
     if(![self.data workspaceWithID:identifier])return;
     BOOL changed=![identifier isEqualToString:self.data.selectedID];
+    if(changed&&self.appLockActive&&manual){[self showNotice:@"App Lock is active" detail:@"Unlock the current app before changing workspaces."];return;}
     if(changed&&self.focusPhase){if(!manual||![self canEndFocus]){[self updateLiveUI];return;}[self finishFocus];}
-    if(changed&&self.appLockActive&&manual)[self endAppLock];
     self.data.selectedID=identifier;self.monitorKey=nil;self.workspaceEngaged=YES;self.paperRequested=[self.profile[@"paperEnabled"] boolValue];self.pauseUntil=nil;
     [self saveProfile];[self applyAppearance];[self publishWebsitePolicy];[self buildStudio];
 }
@@ -710,7 +816,7 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     if(!self.monitorKey)return;NSMutableDictionary *overrides=[self.profile[@"monitors"] mutableCopy]?:[NSMutableDictionary dictionary];
     if(sender.state){NSMutableDictionary *appearance=[self.profile[@"appearance"] mutableCopy];[appearance removeObjectForKey:@"desaturate"];overrides[self.monitorKey]=appearance;}else [overrides removeObjectForKey:self.monitorKey];self.profile[@"monitors"]=overrides;[self saveProfile];[self applyAppearance];[self buildStudio];
 }
-- (void)displayChanged:(NSNotification *)note {if(self.tab==TabDisplay)[self buildStudio];}
+- (void)displayChanged:(NSNotification *)note {if(self.shield.visible&&!self.authenticating)[self.shield rebuild];if(self.tab==TabDisplay)[self buildStudio];}
 - (CGFloat)adaptiveFactor {
     if(![self.profile[@"adaptive"] boolValue])return 0;
     NSDateComponents *c=[NSCalendar.currentCalendar components:NSCalendarUnitHour|NSCalendarUnitMinute fromDate:NSDate.date];CGFloat hour=c.hour+c.minute/60.;
@@ -752,7 +858,7 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
 - (void)webModeChanged:(NSPopUpButton *)sender {if(self.focusPhase==1&&[self.profile[@"strict"] boolValue])return;self.profile[@"webMode"]=@(sender.indexOfSelectedItem);[self commitDomains:NO];[self saveProfile];[self publishWebsitePolicy];}
 - (void)commitDomains:(BOOL)showNote {if(!self.domainsField)return;NSArray *domains=PWNormalizeDomains(self.domainsField.string);self.profile[@"domains"]=domains;self.domainsField.string=[domains componentsJoinedByString:@"\n"];[self saveProfile];[self publishWebsitePolicy];if(showNote && !domains.count && [self.profile[@"webMode"] integerValue]>0)[self showNotice:@"Add website domains" detail:@"No valid domains are listed, so website rules will stay inactive."];}
 - (void)saveDomains:(id)sender {if(self.focusPhase==1&&[self.profile[@"strict"] boolValue])return;[self commitDomains:YES];[self updateLiveUI];}
-- (void)publishWebsitePolicy {NSDictionary *p=self.profile;PWWriteBrowserPolicy(p[@"name"],[p[@"webMode"] integerValue],p[@"domains"],[self workspaceRulesActive]);}
+- (void)publishWebsitePolicy {if(self.testingRestrictions)return;NSDictionary *p=self.profile;PWWriteBrowserPolicy(p[@"name"],[p[@"webMode"] integerValue],p[@"domains"],[self workspaceRulesActive]);}
 - (void)connectChrome:(id)sender {
     NSError *error=nil;if(!PWRegisterBrowserHost(&error)){[self showNotice:@"Chrome connection unavailable" detail:error.localizedDescription?:@"The browser companion is missing from this app bundle."];return;}
     NSString *extension=[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"BrowserExtension"];
@@ -778,46 +884,149 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
 - (void)chooseAutoApps:(id)sender {[self chooseAppsForKey:@"autoApps" title:@"Automatic workspace applications"];}
 - (void)chooseLockApp:(id)sender {if(self.appLockActive)return;[self pickApplications:NO title:@"Choose the only app allowed in App Lock" completion:^(NSArray *apps){if(apps.count){self.lockedApp=apps.firstObject;[NSUserDefaults.standardUserDefaults setObject:self.lockedApp forKey:@"lockedApp"];[self updateLiveUI];}}];}
 - (void)toggleAppLock:(id)sender {
-    if(self.appLockActive){[self endAppLock];return;}
+    if(self.shield.visible){[self emergencyAccess];return;}
+    if(self.appLockActive){[self authorize:@"End Guided App Lock" completion:^(BOOL allowed){if(allowed)[self endAppLock];}];return;}
     if(!self.lockedApp){[self openFocus:nil];[self chooseLockApp:nil];return;}
+    if([self.data restrictionForApp:self.lockedApp[@"id"] date:NSDate.date]){[self showNotice:@"This app has a Screen Time restriction" detail:@"App Lock respects your daily and scheduled limits. Choose an available app."];return;}
     NSURL *url=[NSURL fileURLWithPath:self.lockedApp[@"path"]];if(![[NSFileManager defaultManager] fileExistsAtPath:url.path]){[self showNotice:@"Choose the app again" detail:@"The selected application has moved or is missing."];return;}
-    self.appLockActive=YES;self.appLockReady=NO;[self updateLiveUI];
-    NSWorkspaceOpenConfiguration *configuration=[NSWorkspaceOpenConfiguration configuration];configuration.activates=YES;
+    self.appLockActive=YES;self.appLockReady=NO;self.appLockEnd=[NSDate dateWithTimeIntervalSinceNow:self.guidedMinutes*60];[self updateLiveUI];
+    [self openGuidedApp];
+}
+- (void)openGuidedApp {
+    if(!self.lockedApp)return;NSURL *url=[NSURL fileURLWithPath:self.lockedApp[@"path"]];NSWorkspaceOpenConfiguration *configuration=[NSWorkspaceOpenConfiguration configuration];configuration.activates=YES;
     [NSWorkspace.sharedWorkspace openApplicationAtURL:url configuration:configuration completionHandler:^(NSRunningApplication *application,NSError *error){dispatch_async(dispatch_get_main_queue(),^{if(!self.appLockActive)return;if(error){[self endAppLock];[self showNotice:@"Could not open the app" detail:error.localizedDescription];}else self.appLockReady=YES;});}];
 }
-- (void)endAppLock {self.appLockActive=NO;self.appLockReady=NO;[self updateLiveUI];}
-- (BOOL)shouldBlock:(NSString *)identifier {
-    if(!identifier||[identifier isEqualToString:PaperwashBundleID])return NO;
-    if(self.appLockActive)return ![identifier isEqualToString:self.lockedApp[@"id"]];
-    if([self.data appOverLimit:identifier])return YES;
-    return [self workspaceRulesActive]&&PWAppBlocked([self.profile[@"appMode"] integerValue],self.profile[@"apps"],identifier);
+- (void)endAppLock {self.appLockActive=NO;self.appLockReady=NO;self.appLockEnd=nil;[self refreshShield];[self updateLiveUI];}
+- (NSDictionary *)restrictionForIdentifier:(NSString *)identifier {
+    if(!identifier||[identifier isEqualToString:PaperwashBundleID])return nil;
+    NSDate *override=self.emergencyOverrides[identifier];if(override&&override.timeIntervalSinceNow>0)return nil;
+    NSDictionary *limit=[self.data restrictionForApp:identifier date:NSDate.date];if(limit)return limit;
+    if(self.appLockActive&&(!self.appLockEnd||self.appLockEnd.timeIntervalSinceNow>0)&&![identifier isEqualToString:self.lockedApp[@"id"]])return self.appLockEnd?@{@"reason":@"Guided App Lock",@"until":self.appLockEnd}:@{@"reason":@"Guided App Lock"};
+    if([self workspaceRulesActive]&&PWAppBlocked([self.profile[@"appMode"] integerValue],self.profile[@"apps"],identifier)){
+        if(self.focusPhase==1&&self.focusEnd&&!([self.profile[@"alwaysRules"] boolValue]))return @{@"reason":@"Focus restriction",@"until":self.focusEnd};
+        return @{@"reason":@"Workspace restriction"};
+    }
+    return nil;
+}
+- (BOOL)shouldBlock:(NSString *)identifier {return [self restrictionForIdentifier:identifier]!=nil;}
+- (NSString *)shieldReturnTitle {
+    if(self.appLockActive&&![self shouldBlock:self.lockedApp[@"id"]])return [NSString stringWithFormat:@"Return to %@",self.lockedApp[@"name"]];
+    if(self.lastAllowedApp&&!self.lastAllowedApp.terminated&&![self shouldBlock:self.lastAllowedApp.bundleIdentifier])return [NSString stringWithFormat:@"Return to %@",self.lastAllowedApp.localizedName?:@"allowed app"];
+    return @"Return to Paperwash";
 }
 - (void)enforceAppRules:(NSRunningApplication *)application {
-    if(self.screenLocked||!application||application.activationPolicy!=NSApplicationActivationPolicyRegular||[application.bundleIdentifier isEqualToString:PaperwashBundleID])return;
+    if(self.screenLocked||self.authenticating||self.previewShield||!application||application.activationPolicy!=NSApplicationActivationPolicyRegular||[application.bundleIdentifier isEqualToString:PaperwashBundleID])return;
     NSString *identifier=application.bundleIdentifier;if(!identifier)return;
-    if(![self shouldBlock:identifier]){self.lastAllowedApp=application;return;}
-    if(![self.lastBlockedID isEqualToString:identifier]||!self.lastBlockedDate||-self.lastBlockedDate.timeIntervalSinceNow>4){[self.data recordInterruption];self.lastBlockedID=identifier;self.lastBlockedDate=NSDate.date;}
+    NSDictionary *restriction=[self restrictionForIdentifier:identifier];
+    if(!restriction){self.lastAllowedApp=application;if(self.shield.visible)[self dismissRestrictionShield];return;}
+    if(![self.lastBlockedID isEqualToString:identifier]||!self.lastBlockedDate||-self.lastBlockedDate.timeIntervalSinceNow>4){[self.data recordInterruption];self.lastBlockedID=identifier;self.lastBlockedDate=NSDate.date;[self saveProfile];}
+    self.blockedIdentifier=identifier;self.blockedApplication=application;
+    [self.shield showApp:application.localizedName?:identifier reason:restriction[@"reason"] until:restriction[@"until"] returnTitle:[self shieldReturnTitle]];
+    // The shield takes keyboard focus and intercepts pointer input; the restricted app is also hidden.
     [application hide];
-    if(self.appLockActive){NSRunningApplication *allowed=[NSRunningApplication runningApplicationsWithBundleIdentifier:self.lockedApp[@"id"]].firstObject;if(allowed&&!allowed.terminated)[allowed activateWithOptions:NSApplicationActivateIgnoringOtherApps];}
-    else if(self.lastAllowedApp&&!self.lastAllowedApp.terminated&&![self shouldBlock:self.lastAllowedApp.bundleIdentifier])[self.lastAllowedApp activateWithOptions:NSApplicationActivateIgnoringOtherApps];
 }
 - (void)applicationActivated:(NSNotification *)note {
     NSRunningApplication *app=note.userInfo[NSWorkspaceApplicationKey];if(!app)return;
-    if([note.name isEqualToString:NSWorkspaceDidActivateApplicationNotification]&&!self.screenLocked&&!self.focusPhase&&!self.appLockActive&&![self shouldBlock:app.bundleIdentifier]){
+    if(![note.name isEqualToString:NSWorkspaceDidActivateApplicationNotification]){if(NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier!=app.processIdentifier)return;}
+    if(!self.screenLocked&&!self.focusPhase&&!self.appLockActive&&!self.shield.visible&&![self shouldBlock:app.bundleIdentifier]){
         for(NSDictionary *profile in self.data.workspaces)if(PWAppListed(profile[@"autoApps"],app.bundleIdentifier)&&![profile[@"id"] isEqualToString:self.data.selectedID]){[self switchWorkspace:profile[@"id"] manual:NO];break;}
     }
     [self enforceAppRules:app];
 }
-- (NSString *)limitSummary {if(!self.data.limits.count)return @"Set a daily time allowance for distracting apps.";NSMutableArray *parts=[NSMutableArray array];for(NSDictionary *limit in self.data.limits)[parts addObject:[NSString stringWithFormat:@"%@ %@/%@m",limit[@"name"],PWDurationString([self.data secondsForApp:limit[@"id"]]),limit[@"minutes"]]];return [parts componentsJoinedByString:@"  ·  "];}
-- (void)manageLimits:(id)sender {
-    NSAlert *alert=[NSAlert new];alert.messageText=@"Daily app limits";alert.informativeText=[self limitSummary];[alert addButtonWithTitle:@"Add or edit limit…"];[alert addButtonWithTitle:@"Remove limit…"];[alert addButtonWithTitle:@"Done"];
-    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){if(response==NSAlertFirstButtonReturn){[self pickApplications:NO title:@"Choose an application to limit" completion:^(NSArray *apps){if(apps.count)[self editLimit:apps.firstObject];}];}else if(response==NSAlertSecondButtonReturn&&self.data.limits.count){NSAlert *which=[NSAlert new];which.messageText=@"Remove an app limit";NSPopUpButton *choice=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(0,0,250,30) pullsDown:NO];[choice addItemsWithTitles:[self.data.limits valueForKey:@"name"]];which.accessoryView=choice;[which addButtonWithTitle:@"Remove"];[which addButtonWithTitle:@"Cancel"];[which beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r){if(r==NSAlertFirstButtonReturn&&choice.indexOfSelectedItem>=0){[self.data.limits removeObjectAtIndex:choice.indexOfSelectedItem];[self saveProfile];[self updateLiveUI];}}];}}];
+- (void)dismissRestrictionShield {[self.shield dismiss];self.blockedIdentifier=nil;self.blockedApplication=nil;}
+- (void)returnFromShield {
+    if(self.previewShield){self.previewShield=NO;self.previewUntil=nil;[self dismissRestrictionShield];[self showStudio:nil];return;}
+    [self dismissRestrictionShield];
+    if(self.appLockActive&&![self shouldBlock:self.lockedApp[@"id"]]){[self openGuidedApp];return;}
+    NSRunningApplication *allowed=self.lastAllowedApp;
+    if(allowed&&!allowed.terminated&&![self shouldBlock:allowed.bundleIdentifier]){[allowed unhide];[allowed activateWithOptions:NSApplicationActivateIgnoringOtherApps];return;}
+    [self showStudio:nil];
+}
+- (void)refreshShield {
+    if(!self.shield.visible||self.authenticating)return;
+    if(self.previewShield){if(self.previewUntil.timeIntervalSinceNow<=0)[self returnFromShield];else[self.shield update];return;}
+    NSString *identifier=self.blockedIdentifier;NSDictionary *restriction=[self restrictionForIdentifier:identifier];
+    if(!restriction){NSRunningApplication *app=self.blockedApplication;[self dismissRestrictionShield];if(app&&!app.terminated){[app unhide];[app activateWithOptions:NSApplicationActivateIgnoringOtherApps];}return;}
+    [self.shield showApp:self.blockedApplication.localizedName?:self.shield.appName reason:restriction[@"reason"] until:restriction[@"until"] returnTitle:[self shieldReturnTitle]];
+}
+- (void)emergencyAccess {
+    if(self.previewShield){[self returnFromShield];return;}
+    NSString *identifier=self.blockedIdentifier;NSRunningApplication *application=self.blockedApplication;if(!identifier)return;
+    [self authorize:@"Allow this restricted app for five minutes" completion:^(BOOL allowed){if(!allowed)return;self.emergencyOverrides[identifier]=[NSDate dateWithTimeIntervalSinceNow:5*60];[self dismissRestrictionShield];if(application&&!application.terminated){[application unhide];[application activateWithOptions:NSApplicationActivateIgnoringOtherApps];}[self updateLiveUI];}];
+}
+- (void)authorize:(NSString *)reason completion:(void (^)(BOOL allowed))completion {
+    if(self.authenticating){completion(NO);return;}
+    self.authenticating=YES;[self.shield prepareForAuthentication:YES];
+    LAContext *context=[LAContext new];self.authContext=context;NSError *error=nil;
+    void (^finish)(BOOL)=^(BOOL allowed){self.authenticating=NO;self.authContext=nil;[self.shield prepareForAuthentication:NO];completion(allowed);};
+    if([context canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&error]){
+        [context evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:reason reply:^(BOOL success,NSError *authError){dispatch_async(dispatch_get_main_queue(),^{finish(success);});}];
+    }else{
+        // A restricted app always has a return path. If owner authentication is unavailable,
+        // changes require an explicit confirmation in the studio rather than trapping the user.
+        [self showStudio:nil];NSAlert *alert=[NSAlert new];alert.messageText=reason;alert.informativeText=@"macOS owner authentication is unavailable. Confirm explicitly if you need to proceed.";[alert addButtonWithTitle:@"Continue"];[alert addButtonWithTitle:@"Cancel"];
+        [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){finish(response==NSAlertFirstButtonReturn);}];
+    }
+}
+- (void)guardLimitChange:(NSString *)reason completion:(void (^)(void))completion {if(!self.protectLimits){completion();return;}[self authorize:reason completion:^(BOOL allowed){if(allowed)completion();}];}
+- (void)protectionChanged:(NSButton *)sender {
+    BOOL requested=sender.state==NSControlStateValueOn;sender.state=self.protectLimits;[sender setNeedsDisplay:YES];
+    void (^apply)(void)=^{self.protectLimits=requested;[NSUserDefaults.standardUserDefaults setBool:requested forKey:@"protectScreenTime"];[self buildStudio];};
+    if(!requested&&self.protectLimits)[self guardLimitChange:@"Disable authentication for Screen Time changes" completion:apply];else apply();
+}
+- (void)configureEnhancedProtection:(id)sender {
+    if(self.enhancedRequested&&self.inputGuard.running){[self guardLimitChange:@"Disable enhanced input protection" completion:^{self.enhancedRequested=NO;[self.inputGuard stop];[NSUserDefaults.standardUserDefaults setBool:NO forKey:@"enhancedScreenTime"];[self updateScreenTimeRows];}];return;}
+    self.enhancedRequested=YES;[NSUserDefaults.standardUserDefaults setBool:YES forKey:@"enhancedScreenTime"];
+    if(![PWInputGuard permissionGranted])[PWInputGuard requestPermission];else[self.inputGuard start];[self updateScreenTimeRows];
+}
+- (void)previewRestrictionShield:(id)sender {
+    if(self.shield.visible)return;self.previewShield=YES;self.previewUntil=[NSDate dateWithTimeIntervalSinceNow:5];
+    [self.shield showApp:@"Example application" reason:@"Shield preview" until:self.previewUntil returnTitle:@"Return to Paperwash"];
+}
+- (void)saveGuidedDuration:(id)sender {NSInteger minutes=self.guidedDurationField.integerValue;if(minutes<1||minutes>240){[self showNotice:@"Choose a duration" detail:@"App Lock can run for 1–240 minutes."];return;}self.guidedMinutes=minutes;[NSUserDefaults.standardUserDefaults setInteger:minutes forKey:@"guidedMinutes"];[self updateLiveUI];}
+- (void)openSystemScreenTime:(id)sender {[[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.Screen-Time-Settings.extension"]];}
+- (NSString *)limitSummary {if(!self.data.limits.count)return @"Set a daily allowance or scheduled block.";NSUInteger blocked=0;for(NSDictionary *limit in self.data.limits)if([self.data restrictionForApp:limit[@"id"] date:NSDate.date])blocked++;return [NSString stringWithFormat:@"%lu apps configured · %lu currently restricted",(unsigned long)self.data.limits.count,(unsigned long)blocked];}
+- (void)manageLimits:(id)sender {[self openScreenTime:nil];}
+- (void)addScreenTimeLimit:(id)sender {[self pickApplications:NO title:@"Choose an application to restrict" completion:^(NSArray *apps){if(apps.count)[self editLimit:apps.firstObject];}];}
+- (void)editScreenTimeRow:(NSButton *)sender {if(sender.tag>=0&&sender.tag<(NSInteger)self.data.limits.count)[self editLimit:self.data.limits[sender.tag]];}
+- (void)pauseScreenTimeRow:(NSButton *)sender {
+    if(sender.tag<0||sender.tag>=(NSInteger)self.data.limits.count)return;NSMutableDictionary *limit=self.data.limits[sender.tag];
+    if([limit[@"temporaryUntil"] doubleValue]>NSDate.date.timeIntervalSince1970){NSAlert *active=[NSAlert new];active.messageText=[NSString stringWithFormat:@"%@ is paused",limit[@"name"]];active.informativeText=@"End the temporary pause early, or keep it in place. Daily and scheduled restrictions still apply.";[active addButtonWithTitle:@"End pause…"];[active addButtonWithTitle:@"Keep paused"];[active beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){if(response==NSAlertFirstButtonReturn)[self guardLimitChange:@"End a temporary app restriction" completion:^{limit[@"temporaryUntil"]=@0;[self saveProfile];[self buildStudio];[self refreshShield];}];}];return;}
+    NSAlert *alert=[NSAlert new];alert.messageText=[NSString stringWithFormat:@"Pause %@",limit[@"name"]];alert.informativeText=@"This app becomes unavailable until the selected time has passed.";NSPopUpButton *choice=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(0,0,260,30) pullsDown:NO];[choice addItemsWithTitles:@[@"5 minutes",@"15 minutes",@"30 minutes",@"1 hour",@"2 hours"]];[choice selectItemAtIndex:2];alert.accessoryView=choice;[alert addButtonWithTitle:@"Pause app"];[alert addButtonWithTitle:@"Cancel"];
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){if(response==NSAlertFirstButtonReturn){const NSInteger values[]={5,15,30,60,120};NSInteger index=MAX(0,MIN(4,choice.indexOfSelectedItem));limit[@"temporaryUntil"]=@(MAX([limit[@"temporaryUntil"] doubleValue],[NSDate.date timeIntervalSince1970]+values[index]*60));limit[@"enabled"]=@YES;[self saveProfile];[self buildStudio];}}];
 }
 - (void)editLimit:(NSDictionary *)app {
     NSMutableDictionary *existing=nil;for(NSMutableDictionary *limit in self.data.limits)if([limit[@"id"] isEqualToString:app[@"id"]]){existing=limit;break;}
-    NSAlert *alert=[NSAlert new];alert.messageText=[NSString stringWithFormat:@"Daily limit for %@",app[@"name"]];alert.informativeText=@"Minutes of active foreground use per day. Limits reset at local midnight and require local activity tracking.";NSTextField *field=[[NSTextField alloc]initWithFrame:NSMakeRect(0,0,200,28)];field.stringValue=existing?[existing[@"minutes"] stringValue]:@"30";alert.accessoryView=field;[alert addButtonWithTitle:@"Save limit"];[alert addButtonWithTitle:@"Cancel"];
-    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){if(response!=NSAlertFirstButtonReturn)return;NSInteger minutes=field.integerValue;if(minutes<1||minutes>1440){[self showNotice:@"Invalid limit" detail:@"Choose between 1 and 1440 minutes."];return;}NSMutableDictionary *record=[app mutableCopy];record[@"minutes"]=@(minutes);if(existing)[self.data.limits removeObject:existing];[self.data.limits addObject:record];self.data.tracking=YES;[self saveProfile];[self updateLiveUI];}];
+    NSAlert *alert=[NSAlert new];alert.messageText=[NSString stringWithFormat:@"Screen Time · %@",app[@"name"]];alert.informativeText=@"A daily allowance of 0 means schedule-only restriction. Scheduled hours may cross midnight. Restrictions remain active independently of Insights tracking.";
+    NSView *accessory=[[NSView alloc]initWithFrame:NSMakeRect(0,0,330,154)];AddLabel(accessory,@"Daily allowance / minutes",12,NSFontWeightMedium,Ink(),NSMakeRect(0,120,236,20));NSTextField *minutes=Input(accessory,existing?[existing[@"minutes"] stringValue]:@"30",NSMakeRect(247,114,82,30));
+    NSButton *enabled=[NSButton checkboxWithTitle:@"Enforce this app restriction" target:nil action:nil];enabled.state=existing?(!existing[@"enabled"]||[existing[@"enabled"] boolValue]):YES;enabled.frame=NSMakeRect(0,84,329,26);[accessory addSubview:enabled];
+    NSButton *scheduled=[NSButton checkboxWithTitle:@"Block during scheduled hours" target:nil action:nil];scheduled.state=[existing[@"scheduleEnabled"] boolValue];scheduled.frame=NSMakeRect(0,55,329,24);[accessory addSubview:scheduled];
+    AddLabel(accessory,@"From",11,NSFontWeightMedium,Muted(),NSMakeRect(0,28,145,18));AddLabel(accessory,@"Until",11,NSFontWeightMedium,Muted(),NSMakeRect(171,28,153,18));NSTextField *start=Input(accessory,existing[@"blockedStart"]?:@"22:00",NSMakeRect(0,0,154,27));NSTextField *end=Input(accessory,existing[@"blockedEnd"]?:@"07:00",NSMakeRect(171,0,158,27));
+    alert.accessoryView=accessory;[alert addButtonWithTitle:@"Save restriction"];[alert addButtonWithTitle:@"Cancel"];if(existing)[alert addButtonWithTitle:@"Remove restriction"];
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){
+        if(response==NSAlertThirdButtonReturn&&existing){[self guardLimitChange:@"Remove an app restriction" completion:^{[self.data preserveLimitUsageForApp:existing[@"id"]];[self.data.limits removeObject:existing];[self saveProfile];[self buildStudio];[self refreshShield];}];return;}
+        if(response!=NSAlertFirstButtonReturn)return;NSInteger allowance=minutes.integerValue;BOOL schedule=scheduled.state==NSControlStateValueOn;
+        if(allowance<0||allowance>1440||(!allowance&&!schedule)||(schedule&&(!PWValidTime(start.stringValue)||!PWValidTime(end.stringValue)||[start.stringValue isEqualToString:end.stringValue]))){[self showNotice:@"Check the restriction" detail:@"Enter 0–1440 minutes and, for a scheduled restriction, distinct 24-hour times (HH:mm). Use a daily allowance or a schedule."];return;}
+        void (^save)(void)=^{NSMutableDictionary *record=[app mutableCopy];record[@"minutes"]=@(allowance);record[@"enabled"]=@(enabled.state==NSControlStateValueOn);record[@"scheduleEnabled"]=@(schedule);record[@"blockedStart"]=start.stringValue;record[@"blockedEnd"]=end.stringValue;record[@"temporaryUntil"]=existing[@"temporaryUntil"]?:@0;[self.data preserveLimitUsageForApp:record[@"id"]];if(existing)[self.data.limits removeObject:existing];[self.data.limits addObject:record];[self saveProfile];[self buildStudio];[self refreshShield];};
+        if(existing)[self guardLimitChange:@"Change Screen Time restrictions" completion:save];else save();
+    }];
 }
+- (void)updateScreenTimeRows {
+    if(self.screenTimeOverview)self.screenTimeOverview.stringValue=[self limitSummary];
+    if(self.guardStatus)self.guardStatus.stringValue=self.inputGuard.running?@"Enhanced input protection active":self.enhancedRequested?@"Awaiting Accessibility permission":@"Standard access shield active";
+    self.guardButton.title=self.inputGuard.running?@"Disable enhanced protection":self.enhancedRequested?@"Check permission…":@"Enable enhanced protection…";[self.guardButton setNeedsDisplay:YES];
+    for(NSDictionary *limit in self.data.limits){NSString *identifier=limit[@"id"];NSInteger seconds=[self.data limitSecondsForApp:identifier date:NSDate.date],minutes=[limit[@"minutes"] integerValue];
+        self.limitUsageLabels[identifier].stringValue=minutes?[NSString stringWithFormat:@"%@ / %ldm",PWDurationString(seconds),(long)minutes]:@"Schedule only";
+        NSDictionary *restriction=[self.data restrictionForApp:identifier date:NSDate.date];NSDate *override=self.emergencyOverrides[identifier];NSString *status;
+        if(override&&override.timeIntervalSinceNow>0)status=[NSString stringWithFormat:@"Emergency access · %@",Clock((NSInteger)ceil(override.timeIntervalSinceNow))];
+        else if(restriction){NSDateFormatter *format=[NSDateFormatter new];format.dateStyle=NSDateFormatterNoStyle;format.timeStyle=NSDateFormatterShortStyle;status=[NSString stringWithFormat:@"Blocked until %@ · %@",[format stringFromDate:restriction[@"until"]],restriction[@"reason"]];}
+        else if(limit[@"enabled"]&&![limit[@"enabled"] boolValue])status=@"Restriction disabled";
+        else if([limit[@"scheduleEnabled"] boolValue])status=[NSString stringWithFormat:@"Scheduled block %@–%@",limit[@"blockedStart"],limit[@"blockedEnd"]];
+        else status=@"Available within daily allowance";
+        self.limitStatusLabels[identifier].stringValue=status;
+    }
+}
+
 - (void)scheduleEnabledChanged:(NSButton *)sender {if(sender.state&&![self commitSchedule]){sender.state=NSControlStateValueOff;return;}self.profile[@"scheduleEnabled"]=@(sender.state==NSControlStateValueOn);[self saveProfile];self.scheduleMatch=nil;[self evaluateSchedule];}
 - (BOOL)commitSchedule {NSString *start=self.scheduleStartField.stringValue,*end=self.scheduleEndField.stringValue;if(!PWValidTime(start)||!PWValidTime(end)||[start isEqualToString:end]){[self showNotice:@"Invalid daily schedule" detail:@"Enter different start and end times in 24-hour HH:mm format."];return NO;}self.profile[@"scheduleStart"]=start;self.profile[@"scheduleEnd"]=end;[self saveProfile];return YES;}
 - (void)saveSchedule:(id)sender {if([self commitSchedule]){self.scheduleMatch=nil;[self evaluateSchedule];[self updateLiveUI];}}
@@ -825,11 +1034,13 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
 - (void)adaptiveChanged:(NSButton *)sender {self.profile[@"adaptive"]=@(sender.state==NSControlStateValueOn);[self saveProfile];[self applyAppearance];[self updateLiveUI];}
 - (void)resumeChanged:(NSButton *)sender {self.resumeOnLaunch=sender.state==NSControlStateValueOn;[NSUserDefaults.standardUserDefaults setBool:self.resumeOnLaunch forKey:@"resumeWorkspace"];}
 - (void)keepLockedChanged:(NSButton *)sender {self.keepLocked=sender.state==NSControlStateValueOn;[NSUserDefaults.standardUserDefaults setBool:self.keepLocked forKey:@"keepPaperLocked"];}
-- (void)screenDidLock:(NSNotification *)note {self.screenLocked=YES;[self.paper setOverlaySuspended:YES];[self applyAppearance];}
-- (void)screenDidUnlock:(NSNotification *)note {self.screenLocked=NO;[self.paper setOverlaySuspended:NO];[self applyAppearance];[self updateAppearanceControls];[self updateLiveUI];}
+- (void)screenSleep:(NSNotification *)note {self.screensSleeping=YES;self.lastTick=NSDate.date;}
+- (void)screenWake:(NSNotification *)note {self.screensSleeping=NO;self.lastTick=NSDate.date;}
+- (void)screenDidLock:(NSNotification *)note {self.screenLocked=YES;self.lastTick=NSDate.date;[self dismissRestrictionShield];self.previewShield=NO;[self.paper setOverlaySuspended:YES];[self applyAppearance];}
+- (void)screenDidUnlock:(NSNotification *)note {self.screenLocked=NO;self.lastTick=NSDate.date;[self.paper setOverlaySuspended:NO];[self applyAppearance];[self updateAppearanceControls];[self updateLiveUI];}
 - (void)saveGoals:(id)sender {NSInteger daily=self.goalDayField.integerValue,weekly=self.goalWeekField.integerValue;if(daily<1||daily>1440||weekly<1||weekly>10080){[self showNotice:@"Check your goals" detail:@"Enter realistic minutes for a single day and seven days."];return;}self.data.dailyGoal=daily;self.data.weeklyGoal=weekly;[self saveProfile];[self updateInsights];}
 - (void)trackingChanged:(NSButton *)sender {self.data.tracking=sender.state==NSControlStateValueOn;[self saveProfile];[self updateInsights];}
-- (void)clearActivity:(id)sender {NSAlert *alert=[NSAlert new];alert.messageText=@"Clear local activity history?";alert.informativeText=@"Focus time, app usage, completed sessions and distraction counts will be deleted. Your workspaces and limits will remain.";[alert addButtonWithTitle:@"Clear history"];[alert addButtonWithTitle:@"Cancel"];[alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){if(response==NSAlertFirstButtonReturn){[self.data.activity removeAllObjects];[self saveProfile];[self updateInsights];}}];}
+- (void)clearActivity:(id)sender {NSAlert *alert=[NSAlert new];alert.messageText=@"Clear local activity history?";alert.informativeText=@"Focus time, app usage, completed sessions and distraction counts will be deleted. Your workspaces and limits will remain.";[alert addButtonWithTitle:@"Clear history"];[alert addButtonWithTitle:@"Cancel"];[alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){if(response==NSAlertFirstButtonReturn){for(NSDictionary *limit in self.data.limits)[self.data preserveLimitUsageForApp:limit[@"id"]];[self.data.activity removeAllObjects];[self saveProfile];[self updateInsights];}}];}
 - (void)updateInsights {
     if(!self.insightFocus)return;NSDictionary *today=[self.data today];self.insightFocus.stringValue=PWDurationString([today[@"focus"] integerValue]);self.insightSessions.stringValue=[today[@"sessions"] stringValue]?:@"0";self.insightDistractions.stringValue=[today[@"interruptions"] stringValue]?:@"0";
     NSMutableArray *minutes=[NSMutableArray array],*labels=[NSMutableArray array];NSInteger total=0;NSDateFormatter *format=[NSDateFormatter new];format.dateFormat=@"EEE";
@@ -850,26 +1061,37 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     self.focusButton.title=self.focusPhase==2?@"End break":self.focusPhase==1?@"End focus":@"Start focus";[self.focusButton setNeedsDisplay:YES];
     if(self.cooldownUntil&&self.cooldownUntil.timeIntervalSinceNow>0)self.focusNote.stringValue=[NSString stringWithFormat:@"Strict cooldown · %@ remaining",Clock((NSInteger)ceil(self.cooldownUntil.timeIntervalSinceNow))];else self.focusNote.stringValue=self.focusPhase==1?@"Focus interval in progress":self.focusPhase==2?@"Take a break":@"Choose a duration and get started";
     self.browserStatus.stringValue=PWBrowserConnected()?@"Chrome connected":@"Chrome not connected";
-    self.lockLabel.stringValue=self.lockedApp?(self.appLockActive?[NSString stringWithFormat:@"Locked to %@",self.lockedApp[@"name"]]:self.lockedApp[@"name"]):@"Choose an app to work in";self.appLockButton.enabled=self.lockedApp!=nil;self.appLockChoose.enabled=!self.appLockActive;self.appLockButton.title=self.appLockActive?@"Unlock apps":@"Lock to app";[self.appLockButton setNeedsDisplay:YES];[self.appLockChoose setNeedsDisplay:YES];self.limitText.stringValue=[self limitSummary];
-    NSString *icon=self.appLockActive?@"lock.fill":self.focusPhase?@"timer":active?@"doc.fill":@"doc";self.status.button.image=[NSImage imageWithSystemSymbolName:icon accessibilityDescription:@"Paperwash"];self.status.button.toolTip=[NSString stringWithFormat:@"Paperwash · %@",self.profile[@"name"]];
+    self.lockLabel.stringValue=self.lockedApp?(self.appLockActive?[NSString stringWithFormat:@"%@ · %@",self.lockedApp[@"name"],Clock((NSInteger)ceil(self.appLockEnd.timeIntervalSinceNow))]:self.lockedApp[@"name"]):@"Choose an app to work in";self.appLockButton.enabled=self.lockedApp!=nil;self.appLockChoose.enabled=!self.appLockActive;self.appLockButton.title=self.appLockActive?@"Unlock apps":@"Lock to app";[self.appLockButton setNeedsDisplay:YES];[self.appLockChoose setNeedsDisplay:YES];self.limitText.stringValue=[self limitSummary];
+    NSString *icon=self.appLockActive?@"lock.fill":self.focusPhase?@"timer":active?@"doc.fill":@"doc";self.status.button.image=[NSImage imageWithSystemSymbolName:icon accessibilityDescription:@"Paperwash"];self.status.button.toolTip=[NSString stringWithFormat:@"Paperwash · %@",self.profile[@"name"]];[self updateScreenTimeRows];
 }
 - (void)tick:(NSTimer *)timer {
     NSDate *now=NSDate.date;NSTimeInterval elapsed=[now timeIntervalSinceDate:self.lastTick];self.lastTick=now;self.tickCount++;
     NSRunningApplication *foreground=NSWorkspace.sharedWorkspace.frontmostApplication;
-    if(!self.screenLocked&&elapsed>0&&elapsed<4&&CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState,kCGAnyInputEventType)<120&&foreground.activationPolicy==NSApplicationActivationPolicyRegular&&![self shouldBlock:foreground.bundleIdentifier]){[self.data recordApp:foreground seconds:MAX(1,(NSInteger)round(elapsed)) focused:self.focusPhase==1];}
+    BOOL monitored=PWAppListed(self.data.limits,foreground.bundleIdentifier);
+    BOOL activeInput=CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState,kCGAnyInputEventType)<120;
+    if(!self.screenLocked&&!self.screensSleeping&&elapsed>0&&elapsed<10&&(monitored||activeInput)&&foreground.activationPolicy==NSApplicationActivationPolicyRegular&&![self shouldBlock:foreground.bundleIdentifier]){
+        // Restricted-app budgets measure foreground screen time, including passive reading and video.
+        [self.data recordApp:foreground seconds:MAX(1,(NSInteger)round(elapsed)) focused:self.focusPhase==1&&activeInput];
+    }
     [self advanceFocus];if(self.pauseUntil&&self.pauseUntil.timeIntervalSinceNow<=0){self.pauseUntil=nil;[self applyAppearance];[self updateAppearanceControls];}
-    if(self.appLockActive&&self.appLockReady&&[NSRunningApplication runningApplicationsWithBundleIdentifier:self.lockedApp[@"id"]].count==0)[self endAppLock];
-    [self enforceAppRules:foreground];
-    if(self.tickCount%5==0){[self publishWebsitePolicy];if(self.tab==TabInsights)[self updateInsights];}
+    if(self.appLockActive&&self.appLockEnd&&self.appLockEnd.timeIntervalSinceNow<=0)[self endAppLock];
+    [self refreshShield];[self enforceAppRules:foreground];
+    if(self.tickCount%5==0&&self.enhancedRequested&&!self.inputGuard.running&&[PWInputGuard permissionGranted])[self.inputGuard start];
+    if(self.tickCount%5==0){[self publishWebsitePolicy];if(monitored)[self saveProfile];if(self.tab==TabInsights)[self updateInsights];}
     if(self.tickCount%15==0){[self evaluateSchedule];[self saveProfile];}
     if(self.tickCount%60==0&&self.paperRequested&&[self.profile[@"adaptive"] boolValue])[self applyAppearance];
     [self updateLiveUI];
 }
-- (void)quit:(id)sender {[NSApp terminate:sender];}
-- (void)applicationWillTerminate:(NSNotification *)note {self.focusPhase=0;self.workspaceEngaged=NO;self.appLockActive=NO;[self publishWebsitePolicy];[self saveProfile];[self.timer invalidate];[self.paper setActive:NO];if(self.paperKey)UnregisterEventHotKey(self.paperKey);if(self.lockKey)UnregisterEventHotKey(self.lockKey);if(self.colorKey)UnregisterEventHotKey(self.colorKey);if(self.hotkeyHandler)RemoveEventHandler(self.hotkeyHandler);}
+- (void)quit:(id)sender {
+    BOOL protectedSession=self.appLockActive||self.focusPhase!=0;
+    for(NSDictionary *limit in self.data.limits)if(!limit[@"enabled"]||[limit[@"enabled"] boolValue]){protectedSession=YES;break;}
+    if(self.protectLimits&&protectedSession){[self authorize:@"Quit Paperwash and stop active restrictions" completion:^(BOOL allowed){if(allowed)[NSApp terminate:nil];}];return;}
+    [NSApp terminate:sender];
+}
+- (void)applicationWillTerminate:(NSNotification *)note {[self.shield dismiss];[self.inputGuard stop];[self.authContext invalidate];self.focusPhase=0;self.workspaceEngaged=NO;self.appLockActive=NO;[self publishWebsitePolicy];[self saveProfile];[self.timer invalidate];[self.paper setActive:NO];if(self.paperKey)UnregisterEventHotKey(self.paperKey);if(self.lockKey)UnregisterEventHotKey(self.lockKey);if(self.colorKey)UnregisterEventHotKey(self.colorKey);if(self.hotkeyHandler)RemoveEventHandler(self.hotkeyHandler);}
 @end
 
 int main(int argc,const char *argv[]){@autoreleasepool{
     if(argc==3&&strcmp(argv[1],"--restore-watchdog")==0)return RestoreWatchdog([NSString stringWithUTF8String:argv[2]]);
-    NSApplication *app=NSApplication.sharedApplication;[app setActivationPolicy:NSApplicationActivationPolicyRegular];NSMenu *mainMenu=[NSMenu new];NSMenuItem *appItem=[NSMenuItem new];[mainMenu addItem:appItem];NSMenu *appMenu=[NSMenu new];[appMenu addItemWithTitle:@"Quit Paperwash" action:@selector(terminate:) keyEquivalent:@"q"];appItem.submenu=appMenu;app.mainMenu=mainMenu;AppDelegate *delegate=[AppDelegate new];app.delegate=delegate;[app run];
+    NSApplication *app=NSApplication.sharedApplication;[app setActivationPolicy:NSApplicationActivationPolicyRegular];NSMenu *mainMenu=[NSMenu new];NSMenuItem *appItem=[NSMenuItem new];[mainMenu addItem:appItem];NSMenu *appMenu=[NSMenu new];AppDelegate *delegate=[AppDelegate new];NSMenuItem *quit=[appMenu addItemWithTitle:@"Quit Paperwash" action:@selector(quit:) keyEquivalent:@"q"];quit.target=delegate;appItem.submenu=appMenu;app.mainMenu=mainMenu;app.delegate=delegate;[app run];
 }return 0;}

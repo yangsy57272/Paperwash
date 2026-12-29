@@ -7,6 +7,8 @@ NSDictionary *PWAppRecord(NSURL *url);
 NSArray *PWNormalizeDomains(NSString *text);
 BOOL PWValidTime(NSString *value);
 BOOL PWTimeMatches(NSString *start, NSString *end, NSDate *date);
+NSDate *PWTimeWindowEnd(NSString *start, NSString *end, NSDate *date);
+NSDate *PWNextMidnight(NSDate *date);
 BOOL PWAppListed(NSArray *apps, NSString *identifier);
 BOOL PWAppBlocked(NSInteger mode, NSArray *apps, NSString *identifier);
 NSDictionary *PWAppearance(NSInteger preset);
@@ -16,6 +18,7 @@ NSString *PWApplicationSupportPath(void);
 @interface WorkspaceData : NSObject
 @property NSMutableArray<NSMutableDictionary *> *workspaces;
 @property NSMutableDictionary *activity;
+@property NSMutableDictionary *limitUsage;
 @property NSMutableArray<NSMutableDictionary *> *limits;
 @property NSString *selectedID;
 @property NSInteger dailyGoal;
@@ -32,4 +35,7 @@ NSString *PWApplicationSupportPath(void);
 - (void)recordInterruption;
 - (NSInteger)secondsForApp:(NSString *)identifier;
 - (BOOL)appOverLimit:(NSString *)identifier;
+- (NSInteger)limitSecondsForApp:(NSString *)identifier date:(NSDate *)date;
+- (void)preserveLimitUsageForApp:(NSString *)identifier;
+- (NSDictionary *)restrictionForApp:(NSString *)identifier date:(NSDate *)date;
 @end

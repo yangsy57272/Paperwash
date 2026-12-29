@@ -52,6 +52,14 @@ BOOL PWTimeMatches(NSString *start,NSString *end,NSDate *date){
     NSDateComponents *c=[[NSCalendar currentCalendar] components:NSCalendarUnitHour|NSCalendarUnitMinute fromDate:date];NSInteger n=c.hour*60+c.minute;
     return s<e?(n>=s&&n<e):(n>=s||n<e);
 }
+NSDate *PWNextMidnight(NSDate *date){NSCalendar *calendar=NSCalendar.currentCalendar;NSDate *start=[calendar startOfDayForDate:date];return [calendar dateByAddingUnit:NSCalendarUnitDay value:1 toDate:start options:0];}
+NSDate *PWTimeWindowEnd(NSString *start,NSString *end,NSDate *date){
+    if(!PWTimeMatches(start,end,date))return nil;
+    NSInteger minutes=PWMinutes(end);NSCalendar *calendar=NSCalendar.currentCalendar;NSDate *day=[calendar startOfDayForDate:date];
+    NSDate *finish=[calendar dateBySettingHour:minutes/60 minute:minutes%60 second:0 ofDate:day options:NSCalendarMatchNextTime];
+    if([finish compare:date]!=NSOrderedDescending){NSDate *next=[calendar dateByAddingUnit:NSCalendarUnitDay value:1 toDate:day options:0];finish=[calendar dateBySettingHour:minutes/60 minute:minutes%60 second:0 ofDate:next options:NSCalendarMatchNextTime];}
+    return finish;
+}
 NSDictionary *PWAppearance(NSInteger preset){
     switch(preset){
         case 1:return @{@"desaturate":@1,@"warmth":@0.00,@"matte":@0.12,@"grain":@0.15,@"dim":@0.10,@"preset":@1};
@@ -97,12 +105,13 @@ static NSArray *RecordsForPaths(NSArray<NSString *> *paths){
     self.selectedID=[defaults stringForKey:@"workspace.selected"] ?: self.workspaces.firstObject[@"id"];
     if(![self workspaceWithID:self.selectedID])self.selectedID=self.workspaces.firstObject[@"id"];
     self.activity=[[defaults dictionaryForKey:@"activity.v1"] mutableCopy] ?: [NSMutableDictionary dictionary];
-    self.limits=[NSMutableArray array];for(NSDictionary *limit in [defaults arrayForKey:@"dailyLimits.v1"]){if([limit isKindOfClass:NSDictionary.class])[self.limits addObject:[limit mutableCopy]];}
+    self.limitUsage=[[defaults dictionaryForKey:@"screenTimeUsage.v1"] mutableCopy] ?: [NSMutableDictionary dictionary];
+    self.limits=[NSMutableArray array];for(NSDictionary *limit in [defaults arrayForKey:@"dailyLimits.v1"]){if([limit isKindOfClass:NSDictionary.class]){NSMutableDictionary *record=[@{@"enabled":@YES,@"scheduleEnabled":@NO,@"blockedStart":@"22:00",@"blockedEnd":@"07:00",@"temporaryUntil":@0} mutableCopy];[record addEntriesFromDictionary:limit];[self.limits addObject:record];}}
     NSInteger goal=[defaults integerForKey:@"goalMinutes"];self.dailyGoal=goal>0?goal:120;NSInteger week=[defaults integerForKey:@"weeklyGoalMinutes"];self.weeklyGoal=week>0?week:600;
     self.tracking=[defaults objectForKey:@"trackLocalActivity"]?[defaults boolForKey:@"trackLocalActivity"]:YES;
 }
 - (void)save {
-    NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;[defaults setObject:self.workspaces forKey:@"workspaces.v1"];[defaults setObject:self.selectedID forKey:@"workspace.selected"];[defaults setObject:self.activity forKey:@"activity.v1"];[defaults setObject:self.limits forKey:@"dailyLimits.v1"];[defaults setInteger:self.dailyGoal forKey:@"goalMinutes"];[defaults setInteger:self.weeklyGoal forKey:@"weeklyGoalMinutes"];[defaults setBool:self.tracking forKey:@"trackLocalActivity"];
+    NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;[defaults setObject:self.workspaces forKey:@"workspaces.v1"];[defaults setObject:self.selectedID forKey:@"workspace.selected"];[defaults setObject:self.activity forKey:@"activity.v1"];[defaults setObject:self.limitUsage?:@{} forKey:@"screenTimeUsage.v1"];[defaults setObject:self.limits forKey:@"dailyLimits.v1"];[defaults setInteger:self.dailyGoal forKey:@"goalMinutes"];[defaults setInteger:self.weeklyGoal forKey:@"weeklyGoalMinutes"];[defaults setBool:self.tracking forKey:@"trackLocalActivity"];
 }
 - (NSMutableDictionary *)workspaceWithID:(NSString *)identifier {for(NSMutableDictionary *profile in self.workspaces)if([profile[@"id"] isEqualToString:identifier])return profile;return nil;}
 - (NSMutableDictionary *)selected{return [self workspaceWithID:self.selectedID] ?: self.workspaces.firstObject;}
@@ -112,14 +121,32 @@ static NSArray *RecordsForPaths(NSArray<NSString *> *paths){
     self.activity[key]=day;return day;
 }
 - (NSMutableDictionary *)today{return [self dayForDate:NSDate.date];}
+- (NSInteger)limitSecondsForApp:(NSString *)identifier date:(NSDate *)date {
+    NSString *key=PWDateKey(date);NSInteger recorded=[self.limitUsage[key][identifier] integerValue];NSInteger historic=[self.activity[key][@"apps"][identifier][@"seconds"] integerValue];return MAX(recorded,historic);
+}
+- (void)preserveLimitUsageForApp:(NSString *)identifier {
+    if(!identifier)return;if(!self.limitUsage)self.limitUsage=[NSMutableDictionary dictionary];NSString *key=PWDateKey(NSDate.date);NSMutableDictionary *ledger=[self.limitUsage[key] mutableCopy]?:[NSMutableDictionary dictionary];ledger[identifier]=@([self limitSecondsForApp:identifier date:NSDate.date]);self.limitUsage[key]=ledger;
+}
 - (void)recordApp:(NSRunningApplication *)app seconds:(NSInteger)seconds focused:(BOOL)focused {
-    if(!self.tracking||seconds<=0||!app.bundleIdentifier||[app.bundleIdentifier isEqualToString:PaperwashBundleID])return;
-    NSMutableDictionary *day=[self today],*apps=[day[@"apps"] mutableCopy];
-    NSString *identifier=app.bundleIdentifier;NSMutableDictionary *item=[apps[identifier] mutableCopy]?:[NSMutableDictionary dictionary];item[@"name"]=app.localizedName?:identifier;item[@"seconds"]=@([item[@"seconds"] integerValue]+seconds);apps[identifier]=item;day[@"apps"]=apps;
+    NSString *identifier=app.bundleIdentifier;if(seconds<=0||!identifier||[identifier isEqualToString:PaperwashBundleID])return;
+    if(PWAppListed(self.limits,identifier)){[self preserveLimitUsageForApp:identifier];NSString *key=PWDateKey(NSDate.date);NSMutableDictionary *ledger=[self.limitUsage[key] mutableCopy];ledger[identifier]=@([ledger[identifier] integerValue]+seconds);self.limitUsage[key]=ledger;}
+    if(!self.tracking)return;
+    NSMutableDictionary *day=[self today],*apps=[day[@"apps"] mutableCopy];NSMutableDictionary *item=[apps[identifier] mutableCopy]?:[NSMutableDictionary dictionary];item[@"name"]=app.localizedName?:identifier;item[@"seconds"]=@([item[@"seconds"] integerValue]+seconds);apps[identifier]=item;day[@"apps"]=apps;
     if(focused)day[@"focus"]=@([day[@"focus"] integerValue]+seconds);
 }
 - (void)recordCompletedSession {if(self.tracking){NSMutableDictionary *day=[self today];day[@"sessions"]=@([day[@"sessions"] integerValue]+1);}}
 - (void)recordInterruption {if(self.tracking){NSMutableDictionary *day=[self today];day[@"interruptions"]=@([day[@"interruptions"] integerValue]+1);}}
 - (NSInteger)secondsForApp:(NSString *)identifier {return [[self today][@"apps"][identifier][@"seconds"] integerValue];}
-- (BOOL)appOverLimit:(NSString *)identifier {if(!self.tracking)return NO;for(NSDictionary *limit in self.limits)if([limit[@"id"] isEqualToString:identifier]&&[limit[@"minutes"] integerValue]>0)return [self secondsForApp:identifier]>=[limit[@"minutes"] integerValue]*60;return NO;}
+- (NSDictionary *)restrictionForApp:(NSString *)identifier date:(NSDate *)date {
+    for(NSDictionary *limit in self.limits){
+        if(![limit[@"id"] isEqualToString:identifier] || (limit[@"enabled"] && ![limit[@"enabled"] boolValue]))continue;
+        NSDate *until=nil;NSString *reason=nil;NSInteger allowed=[limit[@"minutes"] integerValue];
+        if(allowed>0 && [self limitSecondsForApp:identifier date:date]>=allowed*60){until=PWNextMidnight(date);reason=@"Daily limit reached";}
+        if([limit[@"scheduleEnabled"] boolValue]){NSDate *end=PWTimeWindowEnd(limit[@"blockedStart"],limit[@"blockedEnd"],date);if(end&&(!until||[end compare:until]==NSOrderedDescending)){until=end;reason=@"Scheduled restriction";}}
+        NSDate *temporary=[NSDate dateWithTimeIntervalSince1970:[limit[@"temporaryUntil"] doubleValue]];if([temporary compare:date]==NSOrderedDescending&&(!until||[temporary compare:until]==NSOrderedDescending)){until=temporary;reason=@"App paused";}
+        if(until)return @{@"reason":reason,@"until":until,@"app":limit};return nil;
+    }
+    return nil;
+}
+- (BOOL)appOverLimit:(NSString *)identifier {return [self restrictionForApp:identifier date:NSDate.date]!=nil;}
 @end

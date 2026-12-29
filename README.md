@@ -37,7 +37,21 @@ Create, rename, duplicate or remove workspaces. Each stores its own paper finish
 
 Choose work and break durations and configure an allowed or blocked app list. Start a focus session to activate those rules. Use a strict cooldown to make ending a session early an intentional choice. Rules can also stay active outside timed sessions.
 
-**App Lock** limits you to one selected application, such as Chrome for Google Search and local HTML documents. Other regular apps are hidden on attempted activation. Paperwash's controls remain usable so you can unlock at any time. Open documents and background tasks are preserved. Daily app limits measure active foreground usage and reset at midnight.
+**Guided App Lock** keeps you in one selected application, such as Chrome for Google Search and local HTML documents, for a configurable duration. A restriction shield appears if you attempt to use another app. Early unlocking uses macOS owner authentication; the selected app's own Screen Time limits still apply. Open documents and background tasks are preserved.
+
+## Screen Time
+
+![Paperwash Screen Time with app allowances, restriction status, enhanced protection and Guided App Lock](Screenshots/screen-time.png)
+
+Add an application, choose a daily time allowance, optionally set recurring blocked hours, or pause the app for a specified period. Daily counters reset at local midnight and continue measuring foreground screen time during passive reading or video. These counters are independent of Insights, so pausing tracking or clearing history does not reset an active allowance.
+
+When a restricted app becomes active, Paperwash presents an opaque, click-blocking shield on all connected displays, takes keyboard focus and temporarily disables ordinary app switching while the shield is visible. The countdown shows the next available time. Return to another permitted app without ending the restriction, or authorize five minutes of emergency access using macOS owner authentication. At expiry the restriction releases automatically. The original presentation options are restored when the shield closes.
+
+![Example of the fullscreen Screen Time access shield with a countdown and return and emergency-access controls](Screenshots/shield.png)
+
+The **Screen Time** page includes a five-second shield preview, a configurable Guided App Lock duration and protection for modifying, disabling or removing limits. Enhanced protection optionally requests macOS Accessibility permission to suppress input when a restricted app becomes foreground before the shield appears. Paperwash only checks the foreground app and input-event category; it does not record keystrokes. The shield works without that optional permission.
+
+Paperwash's limits are enforced while Paperwash is running. Its normal Quit action can require owner authentication and system Force Quit remains available. For OS-managed restrictions that continue even when Paperwash is closed, use the **Open macOS Screen Time** button and configure Apple’s **Block at end of limit** option. See [Apple's Screen Time guide](https://support.apple.com/guide/mac-help/mchl630bc02f/mac) and [Guided Access guide](https://support.apple.com/guide/iphone/lock-iphone-to-one-app-iph7fad0d10/ios).
 
 ### Chrome companion
 
@@ -85,7 +99,13 @@ The build creates `build/Paperwash.app` with an Apple silicon and Intel executab
 ./build/Paperwash.app/Contents/MacOS/Paperwash --self-test
 ```
 
-The tests cover workspace selection, focus and break transitions, strict cooldown, allow/block rules, daily app limits, schedule and domain validation, temporary color, and browser rule generation. The display smoke test checks native filtering and restoration on the current display. To render the four interface screenshots with fictional demonstration data:
+The tests cover workspace selection, focus and break transitions, strict cooldown, allow/block rules, the independent daily-limit ledger, scheduled restriction expiry, temporary color, and browser rule generation. The display smoke test checks native filtering and restoration on the current display. The following additional integration tests briefly present the shield and launch a disposable test application to verify real activation notifications, keyboard focus, return, re-blocking and automatic expiry. Quit other copies of Paperwash before running them:
+
+```sh
+./test-restrictions.sh
+```
+
+To render the interface screenshots with fictional demonstration data:
 
 ```sh
 ./build/Paperwash.app/Contents/MacOS/Paperwash --render-preview ./Screenshots
@@ -93,7 +113,7 @@ The tests cover workspace selection, focus and break transitions, strict cooldow
 
 ## Implementation notes
 
-Paperwash stores workspaces and local usage summaries in its app preferences. Native display gamma tables and grayscale control provide the paper tones; the stationary texture is a click-through overlay. A restoration helper restores the captured display state on normal exit or an unexpected process termination. Gamma support varies by display, and grayscale uses a privately resolved macOS function. The secure Mac lock screen controls its own rendering; keeping native tones active is best-effort and the desktop grain overlay is suspended while locked. Paperwash's focus controls hide and refocus applications as a personal workflow aid, without administering a macOS kiosk or managing web traffic outside its Chrome companion.
+Paperwash stores workspaces and local usage summaries in its app preferences. Native display gamma tables and grayscale control provide the paper tones; the stationary texture is a click-through overlay. A restoration helper restores the captured display state on normal exit or an unexpected process termination. Gamma support varies by display, and grayscale uses a privately resolved macOS function. The secure Mac lock screen controls its own rendering; keeping native tones active is best-effort and the desktop grain overlay is suspended while locked. Paperwash enforces restricted foreground apps with an access shield and optional input suppression. It is a personal workflow tool running in the user session. Apple’s OS-level Screen Time or managed kiosk controls are the appropriate mechanisms for enforcing device-wide restrictions independently of Paperwash.
 
 See [Apple's display transfer documentation](https://developer.apple.com/documentation/coregraphics/cgsetdisplaytransferbytable(_:_:_:_:_:)) and [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) for the underlying platform mechanisms.
 
