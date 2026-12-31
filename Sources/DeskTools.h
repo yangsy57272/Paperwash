@@ -13,6 +13,7 @@ NSArray<NSString *> *PWEPUBChapters(NSString *root, NSError **error);
 - (instancetype)initWithDemo:(BOOL)demo;
 - (void)setPinnedApplications:(NSArray<NSDictionary *> *)apps;
 - (void)openLibrary;
+- (void)importReading;
 - (void)openReader:(NSDictionary *)record;
 - (void)openWriter;
 - (void)openSketch;

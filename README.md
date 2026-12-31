@@ -10,11 +10,12 @@
 
 ![The Paperwash Desk, with a quiet clock, application launcher, library, writer, browser and sketchbook](Screenshots/desk.png)
 
-Paperwash is a native macOS utility for reading, study and intentional work. Its lightweight menu bar provides direct access to display modes and the full studio brings together workspaces, focus sessions, Screen Time rules and a local desk.
+Paperwash is a native macOS utility for reading, study and intentional work. Its Studio pairs an ink-dark navigation sidebar, editorial typography and an original monochrome paper photograph with a resizable workspace. The lightweight menu bar provides direct access to display modes; the Desk combines a live focus timer, app launcher, reading shortcuts and daily progress.
 
 ## The Desk
 
-- Pin and search applications, and search your local reading library.
+- Start or end a focus session directly from the Desk. Pin and search applications, search your local reading library, and resume recent documents.
+- Open the command palette with Command + K to find actions, navigate the Studio and switch workspaces; Command + 1–6 switches the main sections.
 - Import PDFs, EPUBs and plain text. The reader remembers pages, chapters or scroll position. Save selected passages and margin notes, change reading size, or arrange a PDF and the writer side by side.
 - Write and export Markdown notes. Sketch with a mouse or trackpad on a ruled notebook page and export PNG.
 - Use an integrated quiet browser with grayscale webpages, suppressed CSS transitions and animations, user-initiated media playback, bookmarks and local HTML. Turn a text article into a reading-library document.
@@ -23,7 +24,7 @@ All of these tools belong to the same Paperwash app. Imported documents and note
 
 ## A display for reading
 
-![Six monochrome control buttons, a filter preview, paper finishes and display controls](Screenshots/appearance.png)
+![Six display mode choices, an editorial paper preview, paper finishes and fine-tuning controls](Screenshots/appearance.png)
 
 - Six modes for different times and tasks, including Paper, True color, Dusk, Amber, Ember and Red.
 - Cotton, Graphite and Ivory finishes with adjustable grayscale, warmth, matte softness, stationary grain and software dimming.
@@ -78,7 +79,7 @@ Paperwash's built-in browser applies website rules immediately. Chromium-based b
 
 The companion is intended for Chrome, Edge, Brave, Arc and Vivaldi. Safari and Firefox have best-effort address-bar detection when Accessibility is enabled. A browser's private-window rules depend on its extension permissions. Local HTML remains available. Reload the unpacked extension after a Paperwash update.
 
-## Automation and insights
+## Automation and activity
 
 <p><img src="Screenshots/automation.png" width="49%" alt="Daily and per-app automation, adaptive appearance and wind-down"> <img src="Screenshots/insights.png" width="49%" alt="Illustrative local focus totals, app activity, goals and seven-day history"></p>
 
@@ -88,12 +89,14 @@ Track daily and weekly focused time, completed work intervals, blocked app attem
 
 | Shortcut | Action |
 | --- | --- |
+| Command + K | Find actions, workspaces, apps and documents |
+| Command + 1–6 | Switch Studio sections |
 | Control + Option + H | Open the Desk |
 | Control + Option + P | Toggle the display filter |
 | Control + Option + C | Temporarily show true color or resume |
 | Control + Option + L | Toggle Guided App Lock |
 
-Click the menu bar for quick display controls. Right-click it for workspaces and additional actions.
+Click the menu bar for quick display controls. Right-click it for workspaces and additional actions. Resize the Studio or enter full screen for more workspace.
 
 ## Download and run
 

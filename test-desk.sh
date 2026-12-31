@@ -15,5 +15,5 @@ with zipfile.ZipFile(root/'sample.epub','w') as book:
     book.writestr('OEBPS/one.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><body><p>First chapter</p></body></html>')
     book.writestr('OEBPS/two.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Second chapter</p></body></html>')
 PYFIX
-clang -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -framework Cocoa -framework PDFKit -framework WebKit -framework QuartzCore -framework IOKit Tests/DeskTests.m Sources/WorkspaceData.m Sources/DisplayExtras.m -o "$fixture/desk-tests"
+clang -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -framework Cocoa -framework PDFKit -framework WebKit -framework QuartzCore -framework IOKit Tests/DeskTests.m Sources/WorkspaceData.m Sources/DisplayExtras.m Sources/PaperTheme.m -o "$fixture/desk-tests"
 "$fixture/desk-tests" "$fixture"

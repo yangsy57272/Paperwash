@@ -1,1 +1,24 @@
-:root{color-scheme:light;--ink:#151515;--muted:#666;--line:#dedede;--paper:#fafafa;font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink)}.popup{width:290px;padding:23px}h1,h2,p{margin:0}h1{font-family:Georgia,serif;font-size:32px;letter-spacing:-1.2px;font-weight:400}h2{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}p{font-size:13px;line-height:1.55;color:var(--muted);margin-top:10px}.line{height:1px;background:var(--line);margin:18px 0}.pill{display:inline-block;background:#171717;color:white;border-radius:30px;padding:6px 11px;font-size:11px;margin-top:12px}button{border:1px solid #222;border-radius:8px;padding:9px 13px;background:#fff;color:#111;font-weight:600;font-size:12px;cursor:pointer;margin-top:18px;width:100%}.screen{display:grid;min-height:100vh;place-items:center}.sheet{width:min(560px,90%);padding:52px 58px;background:white;border:1px solid var(--line);border-radius:24px}.sheet h1{font-size:48px;line-height:1.05;margin:18px 0}.sheet p{font-size:15px}.sheet button{width:auto}
+:root {
+  color-scheme: light;
+  --ink:#202020; --muted:#676767; --paper:#f3f3f3; --white:#fdfdfd; --line:#dfdfdf;
+  font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); }
+.popup { width:332px; padding:22px; }
+h1,h2,p { margin:0; }
+h1 { font-family:Baskerville,Georgia,serif; font-size:38px; font-weight:400; letter-spacing:-.5px; }
+h2 { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); font-weight:600; }
+p { font-size:14px; line-height:1.55; color:var(--muted); margin-top:10px; }
+.line { height:1px; background:var(--line); margin:19px 0; }
+.pill { display:inline-block; background:var(--ink); color:white; border-radius:8px; padding:7px 11px; font-size:12px; margin-top:12px; }
+button { border:0; border-radius:9px; padding:13px 16px; background:var(--ink); color:white; font-weight:600; font-size:13px; cursor:pointer; margin-top:16px; width:100%; }
+button:hover { background:#414141; }
+button:focus-visible { outline:2px solid #888; outline-offset:3px; }
+.screen { display:grid; min-height:100vh; place-items:center; padding:24px; background:#202020; }
+.sheet { overflow:hidden; width:min(560px,100%); padding:42px; background:var(--white); border-radius:19px; }
+.sheet h1 { font-size:clamp(30px,5vw,48px); line-height:1.08; margin:18px 0; overflow-wrap:anywhere; }
+.sheet p { font-size:15px; }
+.sheet #timer { font-variant-numeric:tabular-nums; font-size:17px; color:var(--ink); margin-top:24px; }
+.sheet button { width:auto; margin-right:8px; }
+.sheet #blank { background:var(--paper); color:var(--ink); }

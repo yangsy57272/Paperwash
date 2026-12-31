@@ -8,6 +8,7 @@
 #import "DisplayExtras.h"
 #import "DeskTools.h"
 #import "RuleProtection.h"
+#import "PaperTheme.h"
 #import <LocalAuthentication/LocalAuthentication.h>
 #import <UserNotifications/UserNotifications.h>
 
@@ -366,53 +367,34 @@ static int RestoreWatchdog(NSString *snapshotPath) {
 @end
 @implementation PreviewView
 - (NSColor *)transform:(NSColor *)input {
-    if (!self.enabled) return input;
-    NSColor *c=[input colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
-    CGFloat r=c.redComponent,g=c.greenComponent,b=c.blueComponent;
-    CGFloat l=.2126*r+.7152*g+.0722*b;
-    PaperSettings *s=self.settings;
-    CGFloat a=s.desaturate,v=s.matte*.20,d=1-.92*s.dim;
-    return RGB(((r+(l-r)*a)*(1-v)+.58*v)*d,
-               ((g+(l-g)*a)*(1-.14*s.warmth)*(1-v)+.56*v)*d,
-               ((b+(l-b)*a)*(1-.36*s.warmth)*(1-v)+.51*v)*d,1);
+    if(!self.enabled)return input;
+    NSColor *c=[input colorUsingColorSpace:NSColorSpace.sRGBColorSpace];CGFloat r=c.redComponent,g=c.greenComponent,b=c.blueComponent,l=.2126*r+.7152*g+.0722*b;
+    PaperSettings *s=self.settings;CGFloat a=s.desaturate,v=s.matte*.20,d=1-.92*s.dim;
+    return RGB(((r+(l-r)*a)*(1-v)+.58*v)*d,((g+(l-g)*a)*(1-.14*s.warmth)*(1-v)+.56*v)*d*(1-s.greenCut),((b+(l-b)*a)*(1-.36*s.warmth)*(1-v)+.51*v)*d*(1-s.blueCut),1);
 }
 - (void)fill:(NSRect)rect color:(NSColor *)color radius:(CGFloat)radius {
-    [[self transform:color] setFill];
-    [[NSBezierPath bezierPathWithRoundedRect:rect xRadius:radius yRadius:radius] fill];
+    [[self transform:color] setFill];[[NSBezierPath bezierPathWithRoundedRect:rect xRadius:radius yRadius:radius] fill];
 }
-- (void)drawText:(NSString *)text at:(NSPoint)point size:(CGFloat)size font:(NSString *)name color:(NSColor *)color {
-    NSFont *font=[NSFont fontWithName:name size:size] ?: [NSFont systemFontOfSize:size];
-    [text drawAtPoint:point withAttributes:@{NSFontAttributeName:font,NSForegroundColorAttributeName:[self transform:color]}];
+- (void)sampleText:(NSString *)text rect:(NSRect)rect font:(NSFont *)font color:(NSColor *)color {
+    NSMutableParagraphStyle *paragraph=[NSMutableParagraphStyle new];paragraph.lineSpacing=4;paragraph.lineBreakMode=NSLineBreakByWordWrapping;
+    [text drawWithRect:rect options:NSStringDrawingUsesLineFragmentOrigin|NSStringDrawingUsesFontLeading attributes:@{NSFontAttributeName:font,NSForegroundColorAttributeName:[self transform:color],NSParagraphStyleAttributeName:paragraph} context:nil];
 }
 - (void)drawRect:(NSRect)dirty {
-    CGFloat w=self.bounds.size.width,h=self.bounds.size.height;
-    NSRect rect=NSInsetRect(self.bounds,.5,.5);
-    NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:rect xRadius:13 yRadius:13];
-    [[self transform:RGB(.99,.99,.99,1)] setFill];[path fill];
-    [NSGraphicsContext saveGraphicsState];[path addClip];
-    [self fill:NSMakeRect(0,h-30,w,30) color:RGB(.93,.93,.93,1) radius:0];
-    NSArray *lights=@[RGB(.35,.35,.35,1),RGB(.54,.54,.54,1),RGB(.72,.72,.72,1)];
-    for(NSInteger i=0;i<3;i++){[[self transform:lights[i]] setFill];[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(15+i*15,h-19,8,8)] fill];}
-    [self drawText:@"A morning note" at:NSMakePoint(w/2-43,h-22) size:10 font:@"HelveticaNeue-Medium" color:Muted()];
-    // An original editorial sample lets color, white point and reading contrast show through.
-    [self drawText:@"FIELD NOTES" at:NSMakePoint(24,h-64) size:10 font:@"HelveticaNeue-Medium" color:RGB(.30,.30,.30,1)];
-    [self drawText:@"A quieter screen." at:NSMakePoint(24,h-103) size:29 font:@"Georgia" color:Ink()];
-    [self drawText:@"A little space to read, think and write." at:NSMakePoint(25,h-128) size:12 font:@"HelveticaNeue" color:Muted()];
-    [self fill:NSMakeRect(24,h-144,w-48,1) color:RGB(.82,.82,.82,1) radius:0];
-    CGFloat cardY=25, cardH=h-182;
-    if(cardH>10){
-        CGFloat chartW=150;
-        [self fill:NSMakeRect(24,cardY,chartW,cardH) color:RGB(.94,.94,.94,1) radius:8];
-        [self drawText:@"Palette" at:NSMakePoint(36,cardY+cardH-22) size:11 font:@"HelveticaNeue-Medium" color:Ink()];
-        CGFloat swatchW=(chartW-28)/5;
-        NSArray *palette=@[RGB(.12,.12,.12,1),RGB(.30,.30,.30,1),RGB(.50,.50,.50,1),RGB(.70,.70,.70,1),RGB(.90,.90,.90,1)];
-        for(NSInteger i=0;i<5;i++) [self fill:NSMakeRect(36+i*swatchW,cardY+13,swatchW-4,cardH-41) color:palette[i] radius:3];
-        CGFloat sampleX=194;
-        [self drawText:@"A page feels calmer when" at:NSMakePoint(sampleX,cardY+cardH-20) size:13 font:@"Georgia" color:Ink()];
-        [self drawText:@"the words have room to breathe." at:NSMakePoint(sampleX,cardY+cardH-40) size:13 font:@"Georgia" color:Ink()];
+    CGFloat w=NSWidth(self.bounds),h=NSHeight(self.bounds);NSRect outer=NSInsetRect(self.bounds,.5,.5);NSBezierPath *clip=[NSBezierPath bezierPathWithRoundedRect:outer xRadius:12 yRadius:12];
+    [[self transform:PWGray(.88)] setFill];[clip fill];[NSGraphicsContext saveGraphicsState];[clip addClip];
+    CGFloat margin=MAX(12,MIN(w,h)*.045);NSRect page=NSInsetRect(self.bounds,margin,margin);CGFloat px=NSMinX(page),py=NSMinY(page),pw=NSWidth(page);
+    [self fill:NSOffsetRect(page,1,-3) color:PWGray(.78) radius:4];[self fill:page color:PWGray(.992) radius:4];
+    CGFloat inner=MAX(20,pw*.075),tx=px+inner,tw=pw-2*inner,top=NSMaxY(page);
+    [self sampleText:@"THE READING ROOM" rect:NSMakeRect(tx,top-40,tw,21) font:[NSFont systemFontOfSize:10 weight:NSFontWeightSemibold] color:PWMute()];[self fill:NSMakeRect(tx,top-43,tw,1) color:PWGray(.81) radius:0];
+    CGFloat headline=MIN(39,MAX(28,tw/9.7));[self sampleText:@"Room for thought." rect:NSMakeRect(tx,top-105,tw,55) font:PWEditorial(headline) color:PWInk()];
+    [self sampleText:@"A few quiet marks on a page, and a little space between them." rect:NSMakeRect(tx,top-156,tw,47) font:PWEditorial(17) color:PWGray(.26)];
+    CGFloat baseline=MAX(py+30,top-185);[self fill:NSMakeRect(tx,baseline,tw,1) color:PWGray(.86) radius:0];
+    if(baseline-py>64){
+        CGFloat swatch=(tw-20)/5;NSArray *shades=@[@.10,@.30,@.50,@.72,@.91];for(NSUInteger i=0;i<5;i++)[self fill:NSMakeRect(tx+i*(swatch+5),baseline-40,swatch,25) color:PWGray([shades[i] doubleValue]) radius:3];
+        [self sampleText:@"Ink   /   midtones   /   white point" rect:NSMakeRect(tx,baseline-60,tw,16) font:[NSFont systemFontOfSize:10 weight:NSFontWeightRegular] color:PWMute()];
     }
-    if(self.enabled && self.settings.grain>0){CGContextRef ctx=NSGraphicsContext.currentContext.CGContext;CGContextSetAlpha(ctx,self.settings.grain*.10);CGContextDrawTiledImage(ctx,CGRectMake(0,0,128,128),GrainTile());}
-    [NSGraphicsContext restoreGraphicsState];[RGB(.84,.84,.84,1) setStroke];[path stroke];
+    if(self.enabled&&self.settings.grain>0){CGContextRef context=NSGraphicsContext.currentContext.CGContext;CGContextSetAlpha(context,self.settings.grain*.11);CGContextDrawTiledImage(context,CGRectMake(0,0,128,128),GrainTile());}
+    [NSGraphicsContext restoreGraphicsState];[PWGray(.80) setStroke];clip.lineWidth=.7;[clip stroke];
 }
 @end
 
@@ -424,34 +406,13 @@ static NSTextField *AddLabel(NSView *view,NSString *text,CGFloat size,NSFontWeig
 }
 static NSView *Card(NSView *parent,NSRect frame) {
     NSView *view=[[NSView alloc]initWithFrame:frame];view.wantsLayer=YES;
-    view.layer.backgroundColor=RGB(1,1,1,1).CGColor;view.layer.cornerRadius=15;
-    view.layer.borderWidth=1;view.layer.borderColor=RGB(.89,.89,.89,1).CGColor;
+    PWStyleSurface(view,PWPanel(),16,PWLine());
     [parent addSubview:view];return view;
 }
 
-@interface PaperButton:NSButton
-@property BOOL primary;
-@end
-@implementation PaperButton
-- (void)drawRect:(NSRect)dirty {
-    NSRect rect=NSInsetRect(self.bounds,.5,.5);
-    NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:rect xRadius:9 yRadius:9];
-    BOOL selected=self.state==NSControlStateValueOn || self.primary;
-    NSColor *background=selected?RGB(.10,.10,.10,1):RGB(.97,.97,.97,1);
-    if(self.highlighted)background=selected?RGB(.24,.24,.24,1):RGB(.90,.90,.90,1);
-    if(!self.enabled)background=RGB(.92,.92,.92,1);
-    [background setFill];[path fill];
-    if(!selected){[RGB(.83,.83,.83,1) setStroke];[path stroke];}
-    NSColor *foreground=selected?NSColor.whiteColor:Ink();
-    if(!self.enabled)foreground=Muted();
-    NSDictionary *attrs=@{NSFontAttributeName:self.font?:[NSFont systemFontOfSize:13 weight:NSFontWeightMedium],NSForegroundColorAttributeName:foreground};
-    NSSize size=[self.title sizeWithAttributes:attrs];
-    [self.title drawAtPoint:NSMakePoint((NSWidth(rect)-size.width)/2,(NSHeight(rect)-size.height)/2) withAttributes:attrs];
-}
-@end
 static PaperButton *ActionButton(NSView *view,NSString *title,id target,SEL action,NSRect frame,BOOL primary) {
     PaperButton *button=[[PaperButton alloc]initWithFrame:frame];button.title=title;button.target=target;button.action=action;
-    button.bordered=NO;button.primary=primary;button.font=[NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+    button.bordered=NO;button.buttonType=NSButtonTypeMomentaryPushIn;button.primary=primary;button.font=[NSFont systemFontOfSize:13 weight:NSFontWeightMedium];button.focusRingType=NSFocusRingTypeNone;
     [view addSubview:button];return button;
 }
 
@@ -459,7 +420,7 @@ static PaperButton *ActionButton(NSView *view,NSString *title,id target,SEL acti
 
 static NSInteger const TabDisplay=0,TabFocus=1,TabScreenTime=2,TabAutomation=3,TabInsights=4,TabDesk=5;
 
-@interface AppDelegate : NSObject <NSApplicationDelegate,NSWindowDelegate,NSMenuDelegate,UNUserNotificationCenterDelegate>
+@interface AppDelegate : NSObject <NSApplicationDelegate,NSWindowDelegate,NSMenuDelegate,UNUserNotificationCenterDelegate,NSTableViewDataSource,NSTableViewDelegate,NSSearchFieldDelegate>
 @property WorkspaceData *data;
 @property PWDeskTools *desk;
 @property PWRuleProtection *ruleProtection;
@@ -484,6 +445,20 @@ static NSInteger const TabDisplay=0,TabFocus=1,TabScreenTime=2,TabAutomation=3,T
 @property BOOL autoColorPaused,highBacklight,highOnBattery,noDither,crispText;
 @property BOOL demoMode;
 @property NSView *root;
+@property NSScrollView *studioScroll;
+@property NSSize lastLayoutSize;
+@property BOOL rebuildingStudio,layoutScheduled;
+@property PaperButton *grayscaleToggle;
+@property FocusDial *focusDial;
+@property NSTextField *deskProgressText,*deskReadingStatus;
+@property PWProgressView *deskProgress,*insightProgress;
+@property NSView *deskReadingList;
+@property NSMutableDictionary<NSString *,PWProgressView *> *limitProgressBars;
+@property NSPanel *commandPanel;
+@property NSSearchField *commandSearch;
+@property NSTableView *commandTable;
+@property NSArray<NSDictionary *> *commandResults;
+@property PaperButton *commandButton;
 @property NSInteger tab;
 @property NSString *monitorKey;
 @property BOOL workspaceEngaged;
@@ -532,12 +507,15 @@ static NSInteger const TabDisplay=0,TabFocus=1,TabScreenTime=2,TabAutomation=3,T
 @property NSMutableArray<NSTextField *> *values;
 @property NSArray<PaperButton *> *presetButtons;
 @property PreviewView *preview;
+@property NSTextField *previewCaption;
 @property NSTextField *focusMinutesField,*breakMinutesField,*cooldownField,*scheduleStartField,*scheduleEndField,*goalDayField,*goalWeekField;
 @property NSTextView *domainsField;
 @property NSPopUpButton *appModeChoice,*webModeChoice,*displayChoice;
 @property WeekChart *weekChart;
 @property NSView *usageList;
 - (void)togglePaper:(id)sender;
+- (void)openCommandPalette:(id)sender;
+- (void)selectTab:(id)sender;
 - (void)openDesk:(id)sender;
 - (void)temporaryColor:(id)sender;
 - (void)toggleAppLock:(id)sender;
@@ -570,7 +548,7 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     self.desk.canOpenTool=^BOOL{AppDelegate *strong=weakSelf;if(!strong)return NO;if(strong.appLockActive){[strong showNotice:@"Guided App Lock is active" detail:@"Open the selected application, or finish the lock to use Desk tools."];return NO;}return YES;};
     self.desk.websiteRestriction=^NSDictionary *(NSString *host){return [weakSelf siteRestrictionForHost:host];};
     self.desk.websiteGrace=^(NSString *host,void (^completion)(BOOL)){[weakSelf grantWebsiteExtension:host completion:completion];};
-    self.desk.onChange=^{AppDelegate *strong=weakSelf;if(strong.tab==TabDesk&&strong.window.visible)[strong refreshDeskResults];};
+    self.desk.onChange=^{AppDelegate *strong=weakSelf;if(strong.tab==TabDesk&&strong.window.visible){[strong refreshDeskResults];[strong refreshDeskReading];}};
     self.shield.onReturn=^{[weakSelf returnFromShield];};self.shield.onEmergency=^{[weakSelf emergencyAccess];};
     self.inputGuard.shouldSuppress=^BOOL{AppDelegate *strongSelf=weakSelf;if(!strongSelf||strongSelf.screenLocked||strongSelf.authenticating)return NO;NSRunningApplication *app=NSWorkspace.sharedWorkspace.frontmostApplication;return app.activationPolicy==NSApplicationActivationPolicyRegular&&[strongSelf shouldBlock:app.bundleIdentifier];};
     self.inputGuard.onBlockedInput=^{[weakSelf enforceAppRules:NSWorkspace.sharedWorkspace.frontmostApplication];};
@@ -578,8 +556,10 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     self.workspaceEngaged=self.resumeOnLaunch&&!self.demoMode;self.paperRequested=self.workspaceEngaged && [self.profile[@"paperEnabled"] boolValue];
     if(self.ruleProtection.enabled)[self restoreProtectedSession];
     self.status=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];self.menu=[NSMenu new];self.menu.delegate=self;self.status.button.target=self;self.status.button.action=@selector(showQuickMenu:);[self.status.button sendActionOn:NSEventMaskLeftMouseUp|NSEventMaskRightMouseUp];
-    self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,1110,730) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
-    self.window.title=@"Paperwash";self.window.backgroundColor=NSColor.whiteColor;self.window.releasedWhenClosed=NO;self.window.delegate=self;self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];self.window.collectionBehavior=NSWindowCollectionBehaviorMoveToActiveSpace;[self.window center];
+    NSRect available=NSScreen.mainScreen.visibleFrame;CGFloat width=MIN(1240,MAX(1020,NSWidth(available)-40)),height=MIN(790,MAX(630,NSHeight(available)-44));
+    if(self.demoMode){width=1240;height=790;}
+    self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,width,height) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable|NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
+    self.window.title=@"Paperwash";self.window.titleVisibility=NSWindowTitleHidden;self.window.titlebarAppearsTransparent=YES;self.window.backgroundColor=PWCanvas();self.window.contentMinSize=NSMakeSize(1000,620);self.window.releasedWhenClosed=NO;self.window.delegate=self;self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];self.window.collectionBehavior=NSWindowCollectionBehaviorFullScreenPrimary|NSWindowCollectionBehaviorMoveToActiveSpace;[self.window center];
     [self applyAppearance];[self buildStudio];
     EventTypeSpec spec={kEventClassKeyboard,kEventHotKeyPressed};
     if(InstallApplicationEventHandler(StudioHotkey,1,&spec,(__bridge void *)self,&_hotkeyHandler)==noErr){
@@ -679,221 +659,7 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
         NSMenuItem *item=[[NSMenuItem alloc]initWithTitle:action[0] action:NSSelectorFromString(action[1]) keyEquivalent:@""];item.target=self;[menu addItem:item];
     }
 }
-- (void)buildStudio {
-    self.root=[[NSView alloc]initWithFrame:NSMakeRect(0,0,1110,730)];self.root.wantsLayer=YES;self.root.layer.backgroundColor=Gray(.975).CGColor;self.window.contentView=self.root;
-    self.domainsField=nil;self.focusMinutesField=nil;self.breakMinutesField=nil;self.cooldownField=nil;self.scheduleStartField=nil;self.scheduleEndField=nil;self.guardStatus=nil;self.ruleProtectionStatus=nil;self.guardButton=nil;self.screenTimeOverview=nil;self.guidedDurationField=nil;self.limitUsageLabels=nil;self.limitStatusLabels=nil;self.limitText=nil;self.displayStatus=nil;self.sessionStatus=nil;self.clockLabel=nil;self.focusNote=nil;self.browserStatus=nil;self.windDownStatus=nil;self.lockLabel=nil;self.focusButton=nil;self.appLockButton=nil;self.appLockChoose=nil;self.insightFocus=nil;self.insightSessions=nil;self.insightDistractions=nil;self.insightWeekly=nil;self.weekChart=nil;self.usageList=nil;self.sliders=nil;self.preview=nil;self.toneButtons=nil;self.deskClock=nil;self.deskDate=nil;self.deskSearch=nil;self.deskResultList=nil;
-    NSView *sidebar=[[NSView alloc]initWithFrame:NSMakeRect(0,0,228,730)];sidebar.wantsLayer=YES;sidebar.layer.backgroundColor=Gray(.93).CGColor;[self.root addSubview:sidebar];
-    NSTextField *wordmark=AddLabel(sidebar,@"paperwash.",30,NSFontWeightBold,Ink(),NSMakeRect(22,679,203,39));wordmark.font=[NSFont fontWithName:@"Georgia-Bold" size:29]?:wordmark.font;
-    AddLabel(sidebar,@"WORKSPACES",10,NSFontWeightSemibold,Muted(),NSMakeRect(23,624,185,15));
-    NSScrollView *scroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(14,192,200,420)];scroll.drawsBackground=NO;scroll.hasVerticalScroller=YES;scroll.autohidesScrollers=YES;
-    CGFloat contentHeight=MAX(420,self.data.workspaces.count*48);NSView *list=[[NSView alloc]initWithFrame:NSMakeRect(0,0,195,contentHeight)];scroll.documentView=list;[sidebar addSubview:scroll];
-    for(NSInteger i=0;i<(NSInteger)self.data.workspaces.count;i++){
-        NSDictionary *profile=self.data.workspaces[i];WorkspaceButton *button=[[WorkspaceButton alloc]initWithFrame:NSMakeRect(0,contentHeight-46-i*48,195,43)];button.bordered=NO;button.title=profile[@"name"];button.symbol=profile[@"icon"];button.target=self;button.action=@selector(selectWorkspace:);button.tag=i;button.state=[profile[@"id"] isEqualToString:self.data.selectedID];[list addSubview:button];
-    }
-    [scroll.contentView scrollToPoint:NSMakePoint(0,MAX(0,contentHeight-420))];[scroll reflectScrolledClipView:scroll.contentView];
-    ActionButton(sidebar,@"+  New workspace",self,@selector(addWorkspace:),NSMakeRect(18,143,192,35),NO);
-    RuleLine(sidebar,NSMakeRect(21,124,186,1));
-    self.sidebarStatus=AddLabel(sidebar,@"Ready",12,NSFontWeightMedium,Muted(),NSMakeRect(22,95,186,20));
-    ActionButton(sidebar,@"Focus controls",self,@selector(openFocus:),NSMakeRect(18,52,192,34),NO);
-    ActionButton(sidebar,@"Back to desktop",self,@selector(hideStudio:),NSMakeRect(18,14,192,30),NO);
-    RuleLine(self.root,NSMakeRect(227,0,1,730));
-    NSTextField *title=AddLabel(self.root,self.profile[@"name"],39,NSFontWeightRegular,Ink(),NSMakeRect(257,663,440,49));title.font=[NSFont fontWithName:@"Georgia" size:38]?:title.font;title.lineBreakMode=NSLineBreakByTruncatingTail;
-    ActionButton(self.root,@"Edit workspace",self,@selector(editWorkspace:),NSMakeRect(704,672,124,33),NO);
-    self.paperButton=ActionButton(self.root,@"Enable paper",self,@selector(togglePaper:),NSMakeRect(945,670,140,38),YES);
-    self.pauseButton=ActionButton(self.root,@"True color",self,@selector(temporaryColor:),NSMakeRect(836,670,100,38),NO);
-    self.displayStatus=AddLabel(self.root,@"",12,NSFontWeightMedium,Muted(),NSMakeRect(259,640,660,19));
-    NSArray *tabs=@[@"Desk",@"Appearance",@"Focus",@"Screen Time",@"Automation",@"Insights"];NSArray *tags=@[@(TabDesk),@(TabDisplay),@(TabFocus),@(TabScreenTime),@(TabAutomation),@(TabInsights)];
-    for(NSInteger i=0;i<6;i++){
-        PaperButton *item=ActionButton(self.root,tabs[i],self,@selector(selectTab:),NSMakeRect(257+i*103,593,98,34),NO);item.tag=[tags[i] integerValue];item.state=self.tab==item.tag;item.font=[NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
-    }
-    self.sessionStatus=AddLabel(self.root,@"",12,NSFontWeightMedium,Muted(),NSMakeRect(882,598,203,23));self.sessionStatus.alignment=NSTextAlignmentRight;
-    RuleLine(self.root,NSMakeRect(257,581,828,1));
-    NSView *body=[[NSView alloc]initWithFrame:NSMakeRect(257,42,828,524)];[self.root addSubview:body];
-    if(self.tab==TabDisplay)[self buildDisplay:body];else if(self.tab==TabFocus)[self buildFocus:body];else if(self.tab==TabScreenTime)[self buildScreenTime:body];else if(self.tab==TabAutomation)[self buildAutomation:body];else if(self.tab==TabInsights)[self buildInsights:body];else [self buildDesk:body];
-    AddLabel(self.root,@"⌃ ⌥ H  Desk     ·     ⌃ ⌥ P  Paper     ·     ⌃ ⌥ C  True color     ·     ⌃ ⌥ L  App lock",11,NSFontWeightRegular,Muted(),NSMakeRect(258,10,800,20));
-    [self updateLiveUI];
-}
-- (void)openDesk:(id)sender {self.tab=TabDesk;[self buildStudio];[self showStudio:nil];}
-- (void)openFocus:(id)sender {self.tab=TabFocus;[self buildStudio];[self showStudio:nil];}
-- (void)selectTab:(NSButton *)button {self.tab=button.tag;[self buildStudio];}
-- (void)updateDeskClock {
-    if(!self.deskClock)return;
-    NSDateFormatter *clock=[NSDateFormatter new];clock.dateFormat=@"HH:mm";NSDateFormatter *day=[NSDateFormatter new];day.dateFormat=@"EEEE, MMMM d";
-    self.deskClock.stringValue=self.demoMode?@"09:41":[clock stringFromDate:NSDate.date];self.deskDate.stringValue=self.demoMode?@"Monday, December 28":[day stringFromDate:NSDate.date];
-}
-- (void)buildDesk:(NSView *)body {
-    NSView *hero=Card(body,NSMakeRect(0,305,420,219));AddLabel(hero,@"YOUR DESK",10,NSFontWeightSemibold,Muted(),NSMakeRect(20,182,380,18));
-    self.deskClock=AddLabel(hero,@"",66,NSFontWeightRegular,Ink(),NSMakeRect(19,83,382,92));self.deskClock.font=[NSFont monospacedDigitSystemFontOfSize:65 weight:NSFontWeightLight];
-    self.deskDate=AddLabel(hero,@"",15,NSFontWeightMedium,Muted(),NSMakeRect(22,60,375,25));
-    ActionButton(hero,@"Focus session",self,@selector(openFocus:),NSMakeRect(20,17,185,32),YES);ActionButton(hero,@"Screen appearance",self,@selector(openAppearance:),NSMakeRect(215,17,185,32),NO);[self updateDeskClock];
-    NSView *launcher=Card(body,NSMakeRect(0,0,420,289));AddLabel(launcher,@"Open something",21,NSFontWeightSemibold,Ink(),NSMakeRect(20,246,290,27));
-    ActionButton(launcher,@"Pin apps…",self,@selector(pinDeskApps:),NSMakeRect(309,246,91,28),NO);
-    self.deskSearch=[[NSSearchField alloc]initWithFrame:NSMakeRect(20,204,380,32)];self.deskSearch.placeholderString=@"Search apps or reading";self.deskSearch.target=self;self.deskSearch.action=@selector(deskSearchChanged:);self.deskSearch.sendsSearchStringImmediately=YES;[launcher addSubview:self.deskSearch];self.deskResultList=[[NSView alloc]initWithFrame:NSMakeRect(20,12,380,182)];[launcher addSubview:self.deskResultList];[self refreshDeskResults];
-    NSView *tools=Card(body,NSMakeRect(437,0,391,524));AddLabel(tools,@"Paper tools",23,NSFontWeightSemibold,Ink(),NSMakeRect(20,477,351,31));
-    NSArray *names=@[@"Library",@"Writer",@"Quiet browser",@"Sketchbook"],*symbols=@[@"book.closed",@"square.and.pencil",@"globe",@"pencil.tip"],*details=@[@"PDF, EPUB and text · resume your place",@"A local Markdown notebook",@"Search, read and save articles",@"A ruled page for handwritten ideas"];
-    NSArray *actions=@[NSStringFromSelector(@selector(deskLibrary:)),NSStringFromSelector(@selector(deskWriter:)),NSStringFromSelector(@selector(deskBrowser:)),NSStringFromSelector(@selector(deskSketch:))];
-    for(NSUInteger i=0;i<4;i++){CGFloat y=367-i*87;
-        NSImageView *icon=[[NSImageView alloc]initWithFrame:NSMakeRect(21,y+18,32,32)];icon.image=[NSImage imageWithSystemSymbolName:symbols[i] accessibilityDescription:names[i]];icon.contentTintColor=Ink();[tools addSubview:icon];
-        AddLabel(tools,names[i],17,NSFontWeightSemibold,Ink(),NSMakeRect(65,y+31,268,24));AddLabel(tools,details[i],11,NSFontWeightRegular,Muted(),NSMakeRect(65,y+11,300,20));
-        PaperButton *button=ActionButton(tools,@"→",self,NSSelectorFromString(actions[i]),NSMakeRect(329,y+20,41,34),NO);[button setAccessibilityLabel:[NSString stringWithFormat:@"Open %@",names[i]]];
-        RuleLine(tools,NSMakeRect(20,y-4,351,1));
-    }
-    NSString *library=self.desk.library.count?[NSString stringWithFormat:@"%lu documents in your library",(unsigned long)self.desk.library.count]:@"Bring a document into the library.";
-    Wrap(tools,library,12,Muted(),NSMakeRect(20,17,352,48));
-}
-- (void)deskSearchChanged:(id)sender {[self refreshDeskResults];}
-- (void)refreshDeskResults {
-    if(!self.deskResultList)return;for(NSView *sub in [self.deskResultList.subviews copy])[sub removeFromSuperview];NSString *query=[self.deskSearch.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    NSMutableArray *apps=[self.desk.pinnedApps mutableCopy]?:[NSMutableArray array];
-    if(!self.demoMode){for(NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications)if(app.activationPolicy==NSApplicationActivationPolicyRegular&&app.bundleURL&&!PWAppListed(apps,app.bundleIdentifier)){NSDictionary *record=PWAppRecord(app.bundleURL);if(record)[apps addObject:record];}
-        if(query.length)for(NSString *folder in @[@"/Applications",@"/System/Applications",@"/System/Applications/Utilities",[NSHomeDirectory() stringByAppendingPathComponent:@"Applications"]])for(NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:nil])if([name.pathExtension isEqualToString:@"app"]&&[name localizedCaseInsensitiveContainsString:query]){NSDictionary *record=PWAppRecord([NSURL fileURLWithPath:[folder stringByAppendingPathComponent:name]]);if(record&&!PWAppListed(apps,record[@"id"]))[apps addObject:record];}}
-    self.deskResults=[NSMutableArray array];
-    for(NSDictionary *app in apps)if(!query.length||[app[@"name"] localizedCaseInsensitiveContainsString:query])[self.deskResults addObject:@{@"record":app,@"kind":@"app"}];
-    for(NSDictionary *item in self.desk.library)if(query.length&&[item[@"title"] localizedCaseInsensitiveContainsString:query])[self.deskResults insertObject:@{@"record":item,@"kind":@"reading"} atIndex:0];
-    if(!self.deskResults.count){Wrap(self.deskResultList,query.length?@"No matching apps or documents.":@"Pin your favorite apps, or search installed applications.",13,Muted(),NSMakeRect(0,110,380,60));return;}
-    for(NSInteger i=0;i<(NSInteger)MIN(5,self.deskResults.count);i++){NSDictionary *result=self.deskResults[i],*record=result[@"record"];BOOL reading=[result[@"kind"] isEqualToString:@"reading"];CGFloat y=146-i*36;
-        PaperButton *row=ActionButton(self.deskResultList,reading?record[@"title"]:record[@"name"],self,@selector(launchDeskResult:),NSMakeRect(0,y,380,31),NO);row.tag=i;[row setAccessibilityLabel:row.title];
-    }
-}
-- (void)pinDeskApps:(id)sender {[self pickApplications:YES title:@"Choose apps to pin to Desk" completion:^(NSArray *apps){[self.desk setPinnedApplications:apps];[self refreshDeskResults];}];}
-- (void)launchDeskResult:(NSButton *)sender {
-    if(sender.tag<0||sender.tag>=(NSInteger)self.deskResults.count)return;NSDictionary *result=self.deskResults[sender.tag],*record=result[@"record"];
-    if([result[@"kind"] isEqualToString:@"reading"]){[self.desk openReader:record];return;}
-    if([self shouldBlock:record[@"id"]]){[self showNotice:@"This app is restricted" detail:[self restrictionForIdentifier:record[@"id"]][@"reason"]];return;}
-    NSURL *url=record[@"path"]?[NSURL fileURLWithPath:record[@"path"]]:[NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:record[@"id"]];if(url)[NSWorkspace.sharedWorkspace openApplicationAtURL:url configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:nil];
-}
-- (void)deskLibrary:(id)sender{[self.desk openLibrary];}
-- (void)deskWriter:(id)sender{[self.desk openWriter];}
-- (void)deskBrowser:(id)sender{[self.desk openBrowser];}
-- (void)deskSketch:(id)sender{[self.desk openSketch];}
-- (void)buildDisplay:(NSView *)body {
-    NSView *left=Card(body,NSMakeRect(0,0,340,524));
-    AddLabel(left,@"Screen appearance",21,NSFontWeightSemibold,Ink(),NSMakeRect(20,479,300,29));
-    NSMutableArray *modes=[NSMutableArray array];NSArray *names=PWToneNames();
-    for(NSInteger i=0;i<6;i++){
-        PaperButton *button=ActionButton(left,names[i],self,@selector(toneButtonChanged:),NSMakeRect(20+i%3*101,438-i/3*36,94,31),NO);
-        button.tag=i;[modes addObject:button];
-    }
-    self.toneButtons=modes;RuleLine(left,NSMakeRect(20,391,300,1));
-    self.sliders=[NSMutableArray array];self.values=[NSMutableArray array];NSArray *labels=@[@"Grayscale",@"Warmth",@"Matte softness",@"Paper grain",@"Dimming"];
-    for(NSInteger i=0;i<5;i++){
-        CGFloat y=342-i*58;AddLabel(left,labels[i],13,NSFontWeightMedium,Ink(),NSMakeRect(20,y+20,210,22));
-        NSTextField *value=AddLabel(left,@"",12,NSFontWeightMedium,Muted(),NSMakeRect(242,y+20,77,22));value.alignment=NSTextAlignmentRight;
-        NSSlider *slider=[[NSSlider alloc]initWithFrame:NSMakeRect(20,y,300,20)];slider.cell=[[MonoSliderCell alloc]init];slider.minValue=0;slider.maxValue=1;slider.continuous=YES;slider.target=self;slider.action=@selector(sliderChanged:);slider.tag=i;if(i==0){slider.numberOfTickMarks=2;slider.allowsTickMarkValuesOnly=YES;}[slider setAccessibilityLabel:labels[i]];[left addSubview:slider];[self.sliders addObject:slider];[self.values addObject:value];
-    }
-    RuleLine(left,NSMakeRect(20,92,300,1));
-    AddLabel(left,@"PAPER FINISH",10,NSFontWeightSemibold,Muted(),NSMakeRect(20,66,300,16));
-    NSArray *finishes=@[@"Cotton",@"Graphite",@"Ivory"];NSMutableArray *buttons=[NSMutableArray array];
-    for(NSInteger i=0;i<3;i++){PaperButton *button=ActionButton(left,finishes[i],self,@selector(presetChanged:),NSMakeRect(20+i*101,31,94,29),NO);button.tag=i;[buttons addObject:button];}self.presetButtons=buttons;
-    NSView *previewCard=Card(body,NSMakeRect(357,217,471,307));AddLabel(previewCard,@"Filter preview",20,NSFontWeightSemibold,Ink(),NSMakeRect(20,261,420,27));
-    self.preview=[[PreviewView alloc]initWithFrame:NSMakeRect(20,18,431,230)];[previewCard addSubview:self.preview];
-    NSView *routing=Card(body,NSMakeRect(357,0,471,200));AddLabel(routing,@"Display controls",19,NSFontWeightSemibold,Ink(),NSMakeRect(20,158,430,28));
-    NSMutableArray *displayNames=[NSMutableArray arrayWithObject:@"All displays"];NSMutableArray *keys=[NSMutableArray arrayWithObject:@""];
-    for(NSScreen *screen in NSScreen.screens){[displayNames addObject:screen.localizedName?:@"Display"];[keys addObject:ScreenKey(screen)];}
-    NSInteger selected=self.monitorKey?[keys indexOfObject:self.monitorKey]:0;if(selected==NSNotFound){selected=0;self.monitorKey=nil;}
-    self.displayChoice=Choice(routing,displayNames,selected,self,@selector(monitorChanged:),NSMakeRect(20,122,430,28));
-    self.monitorToggle=Toggle(routing,self.monitorKey?@"Custom tones for this display":@"Shared tones on every display",self.monitorKey&&self.profile[@"monitors"][self.monitorKey]!=nil,self,@selector(monitorOverrideChanged:),NSMakeRect(20,81,431,31));self.monitorToggle.enabled=self.monitorKey!=nil;
-    ActionButton(routing,@"Daily tones…",self,@selector(configureToneSchedule:),NSMakeRect(20,18,210,43),NO);
-    ActionButton(routing,@"Display options…",self,@selector(configureDisplayExtras:),NSMakeRect(241,18,210,43),NO);
-    [self updateAppearanceControls];
-}
-- (void)buildFocus:(NSView *)body {
-    NSView *session=Card(body,NSMakeRect(0,270,398,254));AddLabel(session,@"Focus session",20,NSFontWeightSemibold,Ink(),NSMakeRect(20,210,355,28));
-    self.clockLabel=AddLabel(session,@"25:00",49,NSFontWeightMedium,Ink(),NSMakeRect(18,135,215,65));self.clockLabel.font=[NSFont monospacedDigitSystemFontOfSize:49 weight:NSFontWeightRegular];
-    AddLabel(session,@"Work / min",11,NSFontWeightMedium,Muted(),NSMakeRect(235,178,78,18));AddLabel(session,@"Break / min",11,NSFontWeightMedium,Muted(),NSMakeRect(314,178,80,18));
-    self.focusMinutesField=Input(session,[self.profile[@"focusMinutes"] stringValue],NSMakeRect(235,143,68,29));self.breakMinutesField=Input(session,[self.profile[@"breakMinutes"] stringValue],NSMakeRect(316,143,64,29));
-    self.focusNote=AddLabel(session,@"Ready",11,NSFontWeightMedium,Muted(),NSMakeRect(20,116,360,18));
-    self.strictButton=Toggle(session,@"Strict cooldown",[self.profile[@"strict"] boolValue],self,@selector(strictChanged:),NSMakeRect(20,75,175,31));
-    self.cooldownField=Input(session,[self.profile[@"cooldown"] stringValue],NSMakeRect(205,76,58,28));for(NSTextField *field in @[self.focusMinutesField,self.breakMinutesField,self.cooldownField]){field.target=self;field.action=@selector(focusTimingChanged:);[(NSTextFieldCell *)field.cell setSendsActionOnEndEditing:YES];}AddLabel(session,@"seconds",11,NSFontWeightMedium,Muted(),NSMakeRect(274,81,96,18));
-    self.focusButton=ActionButton(session,@"Start focus",self,@selector(toggleFocus:),NSMakeRect(20,17,358,41),YES);
-    NSView *apps=Card(body,NSMakeRect(415,270,413,254));AddLabel(apps,@"Application rules",20,NSFontWeightSemibold,Ink(),NSMakeRect(20,210,373,28));
-    self.appModeChoice=Choice(apps,@[@"No app restrictions",@"Block selected apps",@"Allow only selected apps"],[self.profile[@"appMode"] integerValue],self,@selector(appModeChanged:),NSMakeRect(17,171,376,32));
-    Wrap(apps,PWAppNames(self.profile[@"apps"]),12,Muted(),NSMakeRect(20,106,373,52));
-    ActionButton(apps,@"Choose applications…",self,@selector(chooseRuleApps:),NSMakeRect(20,65,373,33),NO);
-    Toggle(apps,@"Apply rules outside focus sessions",[self.profile[@"alwaysRules"] boolValue],self,@selector(alwaysRulesChanged:),NSMakeRect(20,17,373,34));
-    NSView *web=Card(body,NSMakeRect(0,0,398,254));AddLabel(web,@"Website rules",19,NSFontWeightSemibold,Ink(),NSMakeRect(20,210,358,27));
-    self.webModeChoice=Choice(web,@[@"No website restrictions",@"Block listed domains",@"Allow only listed domains"],[self.profile[@"webMode"] integerValue],self,@selector(webModeChanged:),NSMakeRect(17,174,364,31));
-    NSScrollView *scroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(20,91,358,77)];scroll.borderType=NSBezelBorder;scroll.hasVerticalScroller=YES;self.domainsField=[[NSTextView alloc]initWithFrame:scroll.contentView.bounds];self.domainsField.font=[NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular];self.domainsField.string=[self.profile[@"domains"] componentsJoinedByString:@"\n"];scroll.documentView=self.domainsField;[web addSubview:scroll];
-    Wrap(web,@"One domain per line. Local HTML stays available.",11,Muted(),NSMakeRect(20,60,358,27));
-    ActionButton(web,@"Save domains",self,@selector(saveDomains:),NSMakeRect(20,17,150,33),NO);
-    ActionButton(web,@"Connect browsers…",self,@selector(connectChrome:),NSMakeRect(178,17,200,33),NO);
-    self.browserStatus=AddLabel(web,@"",10,NSFontWeightMedium,Muted(),NSMakeRect(220,213,158,18));self.browserStatus.alignment=NSTextAlignmentRight;
-    NSView *lock=Card(body,NSMakeRect(415,0,413,254));AddLabel(lock,@"App lock",19,NSFontWeightSemibold,Ink(),NSMakeRect(20,210,365,27));self.lockLabel=AddLabel(lock,@"",13,NSFontWeightMedium,Muted(),NSMakeRect(20,181,373,22));
-    self.appLockChoose=ActionButton(lock,@"Choose app…",self,@selector(chooseLockApp:),NSMakeRect(20,138,181,35),NO);self.appLockButton=ActionButton(lock,@"Lock to app",self,@selector(toggleAppLock:),NSMakeRect(209,138,184,35),YES);
-    RuleLine(lock,NSMakeRect(20,120,373,1));AddLabel(lock,@"Daily app limits",18,NSFontWeightSemibold,Ink(),NSMakeRect(20,83,365,25));
-    self.limitText=Wrap(lock,[self limitSummary],12,Muted(),NSMakeRect(20,47,373,34));ActionButton(lock,@"Manage limits…",self,@selector(manageLimits:),NSMakeRect(20,11,373,31),NO);
-}
-- (void)openScreenTime:(id)sender {self.tab=TabScreenTime;[self buildStudio];[self showStudio:nil];}
-- (void)buildScreenTime:(NSView *)body {
-    NSView *limits=Card(body,NSMakeRect(0,0,506,524));AddLabel(limits,@"Screen Time",23,NSFontWeightSemibold,Ink(),NSMakeRect(20,477,330,31));
-    self.screenTimeOverview=AddLabel(limits,@"Persistent app limits and scheduled restrictions",11,NSFontWeightMedium,Muted(),NSMakeRect(20,452,462,18));
-    if(self.showSiteLimits)ActionButton(limits,@"+  Add website",self,@selector(addWebsiteLimit:),NSMakeRect(357,479,129,31),YES);
-    else ActionButton(limits,@"+  Add app",self,@selector(addScreenTimeLimit:),NSMakeRect(357,479,129,31),YES);
-    PaperButton *appsTab=ActionButton(limits,@"Applications",self,@selector(showAppLimits:),NSMakeRect(20,408,140,31),NO);appsTab.state=!self.showSiteLimits;
-    PaperButton *sitesTab=ActionButton(limits,@"Websites",self,@selector(showWebsiteLimits:),NSMakeRect(169,408,140,31),NO);sitesTab.state=self.showSiteLimits;
-    RuleLine(limits,NSMakeRect(20,391,466,1));
-    AddLabel(limits,self.showSiteLimits?@"DOMAIN":@"APPLICATION",10,NSFontWeightSemibold,Muted(),NSMakeRect(20,368,190,15));AddLabel(limits,@"TODAY / LIMIT",10,NSFontWeightSemibold,Muted(),NSMakeRect(220,368,132,15));
-    self.limitUsageLabels=[NSMutableDictionary dictionary];self.limitStatusLabels=[NSMutableDictionary dictionary];
-    NSScrollView *scroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(16,65,474,293)];scroll.drawsBackground=NO;scroll.hasVerticalScroller=YES;scroll.autohidesScrollers=YES;
-    NSArray *rules=self.showSiteLimits?self.data.siteLimits:self.data.limits;
-    CGFloat height=MAX(293,rules.count*82);NSView *list=[[NSView alloc]initWithFrame:NSMakeRect(0,0,466,height)];scroll.documentView=list;[limits addSubview:scroll];
-    if(!rules.count){Wrap(list,self.showSiteLimits?@"Set a daily allowance, an all-day block or scheduled hours for a website. Rules also cover its subdomains. Connect a supported browser from Focus or use the Paperwash browser.":@"Set a daily allowance, an all-day block, scheduled hours or a temporary pause for an application.",13,Muted(),NSMakeRect(8,height-110,444,100));}
-    for(NSUInteger i=0;i<rules.count;i++){
-        NSDictionary *limit=rules[i];CGFloat y=height-81-i*82;NSString *identifier=self.showSiteLimits?limit[@"domain"]:limit[@"id"];
-        NSTextField *name=AddLabel(list,self.showSiteLimits?limit[@"domain"]:limit[@"name"],14,NSFontWeightSemibold,Ink(),NSMakeRect(7,y+48,192,23));name.lineBreakMode=NSLineBreakByTruncatingTail;
-        NSTextField *usage=AddLabel(list,@"",13,NSFontWeightMedium,Ink(),NSMakeRect(205,y+48,150,23));self.limitUsageLabels[identifier]=usage;
-        NSTextField *status=AddLabel(list,@"",11,NSFontWeightMedium,Muted(),NSMakeRect(7,y+20,346,22));status.lineBreakMode=NSLineBreakByTruncatingTail;self.limitStatusLabels[identifier]=status;
-        PaperButton *edit=ActionButton(list,@"Edit",self,self.showSiteLimits?@selector(editWebsiteRow:):@selector(editScreenTimeRow:),NSMakeRect(364,y+42,94,31),NO);edit.tag=i;
-        PaperButton *pause=ActionButton(list,self.showSiteLimits?@"5 min…":[limit[@"temporaryUntil"] doubleValue]>NSDate.date.timeIntervalSince1970?@"Resume…":@"Pause…",self,self.showSiteLimits?@selector(websiteGraceRow:):@selector(pauseScreenTimeRow:),NSMakeRect(364,y+5,94,30),NO);pause.tag=i;
-        RuleLine(list,NSMakeRect(7,y,451,1));
-    }
-    [scroll.contentView scrollToPoint:NSMakePoint(0,MAX(0,height-293))];[scroll reflectScrolledClipView:scroll.contentView];
-    Wrap(limits,self.showSiteLimits?@"Website budgets count foreground time. Blocked tabs leave other tabs and permitted apps available.":@"Daily counters reset at midnight. Access shields leave permitted applications available.",11,Muted(),NSMakeRect(20,14,466,42));
-
-    NSView *protection=Card(body,NSMakeRect(523,282,305,242));AddLabel(protection,@"Protection",20,NSFontWeightSemibold,Ink(),NSMakeRect(18,196,270,28));
-    self.guardStatus=AddLabel(protection,@"Standard shield active",12,NSFontWeightMedium,Muted(),NSMakeRect(18,162,266,24));
-    Wrap(protection,@"Enhanced enforcement uses macOS Accessibility to suppress input to restricted apps.",12,Muted(),NSMakeRect(18,103,269,51));
-    self.guardButton=ActionButton(protection,@"Enable enhanced protection…",self,@selector(configureEnhancedProtection:),NSMakeRect(18,70,269,30),NO);
-    self.ruleProtectionStatus=AddLabel(protection,@"",11,NSFontWeightMedium,Muted(),NSMakeRect(18,45,269,19));
-    ActionButton(protection,@"Passcode & rule changes…",self,@selector(configureRuleProtection:),NSMakeRect(18,11,269,30),NO);
-
-    NSView *guided=Card(body,NSMakeRect(523,0,305,265));AddLabel(guided,@"Guided App Lock",20,NSFontWeightSemibold,Ink(),NSMakeRect(18,220,266,28));
-    Wrap(guided,@"Choose one app in Focus. Other applications show a shield when accessed.",12,Muted(),NSMakeRect(18,170,269,44));
-    AddLabel(guided,@"Lock duration / min",12,NSFontWeightMedium,Ink(),NSMakeRect(18,137,163,20));self.guidedDurationField=Input(guided,[@(self.guidedMinutes) stringValue],NSMakeRect(195,130,92,30));
-    ActionButton(guided,@"Save duration",self,@selector(saveGuidedDuration:),NSMakeRect(18,90,269,31),NO);
-    ActionButton(guided,@"Try a 5-second shield",self,@selector(previewRestrictionShield:),NSMakeRect(18,49,269,32),YES);
-    ActionButton(guided,@"Open macOS Screen Time",self,@selector(openSystemScreenTime:),NSMakeRect(18,10,269,31),NO);
-    [self updateScreenTimeRows];
-}
-
-- (void)buildAutomation:(NSView *)body {
-    NSView *schedule=Card(body,NSMakeRect(0,268,404,256));AddLabel(schedule,@"Daily schedule",21,NSFontWeightSemibold,Ink(),NSMakeRect(20,210,364,29));Wrap(schedule,@"Automatically switch to this workspace at the selected time, every day.",12,Muted(),NSMakeRect(20,165,364,35));
-    AddLabel(schedule,@"START",10,NSFontWeightSemibold,Muted(),NSMakeRect(20,135,160,15));AddLabel(schedule,@"END",10,NSFontWeightSemibold,Muted(),NSMakeRect(210,135,160,15));
-    self.scheduleStartField=Input(schedule,self.profile[@"scheduleStart"],NSMakeRect(20,100,173,31));self.scheduleEndField=Input(schedule,self.profile[@"scheduleEnd"],NSMakeRect(210,100,173,31));
-    Toggle(schedule,@"Daily schedule",[self.profile[@"scheduleEnabled"] boolValue],self,@selector(scheduleEnabledChanged:),NSMakeRect(20,56,364,33));ActionButton(schedule,@"Save schedule",self,@selector(saveSchedule:),NSMakeRect(20,17,364,30),YES);
-    NSView *trigger=Card(body,NSMakeRect(421,268,407,256));AddLabel(trigger,@"Per-app workspaces",21,NSFontWeightSemibold,Ink(),NSMakeRect(20,210,367,28));Wrap(trigger,@"Switch to this workspace when you bring one of these apps to the front. Each app can belong to one automatic workspace.",12,Muted(),NSMakeRect(20,153,367,50));
-    Wrap(trigger,PWAppNames(self.profile[@"autoApps"]),12,Ink(),NSMakeRect(20,72,367,65));ActionButton(trigger,@"Assign applications…",self,@selector(chooseAutoApps:),NSMakeRect(20,21,367,37),NO);
-    NSView *adaptive=Card(body,NSMakeRect(0,0,404,251));AddLabel(adaptive,@"Adaptive appearance",20,NSFontWeightSemibold,Ink(),NSMakeRect(20,202,365,28));Wrap(adaptive,@"Gently increase warmth and dimming in the evening using local time. The adjustments fade out in the morning.",12,Muted(),NSMakeRect(20,149,364,43));
-    Toggle(adaptive,@"Adaptive paper mode",[self.profile[@"adaptive"] boolValue],self,@selector(adaptiveChanged:),NSMakeRect(20,98,364,36));
-    AddLabel(adaptive,@"06:00",11,NSFontWeightMedium,Muted(),NSMakeRect(20,60,90,19));AddLabel(adaptive,@"18:00",11,NSFontWeightMedium,Muted(),NSMakeRect(293,60,90,19));NSView *band=[[NSView alloc]initWithFrame:NSMakeRect(20,48,364,6)];band.wantsLayer=YES;CAGradientLayer *gradient=[CAGradientLayer layer];gradient.frame=band.bounds;gradient.colors=@[(id)Gray(.88).CGColor,(id)Gray(.35).CGColor];gradient.startPoint=CGPointMake(0,.5);gradient.endPoint=CGPointMake(1,.5);[band.layer addSublayer:gradient];[adaptive addSubview:band];AddLabel(adaptive,@"Daylight",11,NSFontWeightRegular,Muted(),NSMakeRect(20,15,170,18));AddLabel(adaptive,@"Evening",11,NSFontWeightRegular,Muted(),NSMakeRect(293,15,90,18));
-    NSView *system=Card(body,NSMakeRect(421,0,407,251));AddLabel(system,@"Continuity",20,NSFontWeightSemibold,Ink(),NSMakeRect(20,202,367,28));
-    Toggle(system,@"Resume workspace at launch",self.resumeOnLaunch,self,@selector(resumeChanged:),NSMakeRect(20,153,367,34));Toggle(system,@"Keep native tones when Mac locks",self.keepLocked,self,@selector(keepLockedChanged:),NSMakeRect(20,112,367,34));
-    self.windDownStatus=AddLabel(system,@"",11,NSFontWeightMedium,Muted(),NSMakeRect(20,81,367,20));
-    ActionButton(system,@"Evening wind-down…",self,@selector(configureWindDown:),NSMakeRect(20,20,367,47),NO);
-}
-- (void)buildInsights:(NSView *)body {
-    NSArray *titles=@[@"FOCUS TODAY",@"COMPLETED SESSIONS",@"DISTRACTIONS"];
-    for(NSInteger i=0;i<3;i++){
-        NSView *card=Card(body,NSMakeRect(i*279,396,270,128));AddLabel(card,titles[i],10,NSFontWeightSemibold,Muted(),NSMakeRect(20,96,230,18));NSTextField *stat=AddLabel(card,@"—",36,NSFontWeightMedium,Ink(),NSMakeRect(20,34,230,51));stat.font=[NSFont monospacedDigitSystemFontOfSize:36 weight:NSFontWeightRegular];if(i==0)self.insightFocus=stat;else if(i==1)self.insightSessions=stat;else self.insightDistractions=stat;
-        AddLabel(card,i==0?@"Active time in focus":i==1?@"Work intervals completed":@"Blocked app attempts",11,NSFontWeightRegular,Muted(),NSMakeRect(20,12,230,17));
-    }
-    NSView *week=Card(body,NSMakeRect(0,142,404,238));AddLabel(week,@"Last seven days",20,NSFontWeightSemibold,Ink(),NSMakeRect(20,193,364,28));self.insightWeekly=AddLabel(week,@"",12,NSFontWeightMedium,Muted(),NSMakeRect(20,165,364,20));
-    self.weekChart=[[WeekChart alloc]initWithFrame:NSMakeRect(20,17,364,137)];[week addSubview:self.weekChart];
-    NSView *usage=Card(body,NSMakeRect(421,142,407,238));AddLabel(usage,@"Today's app activity",20,NSFontWeightSemibold,Ink(),NSMakeRect(20,193,367,28));self.usageList=[[NSView alloc]initWithFrame:NSMakeRect(20,15,367,165)];[usage addSubview:self.usageList];
-    NSView *goals=Card(body,NSMakeRect(0,0,828,126));AddLabel(goals,@"Study goals",18,NSFontWeightSemibold,Ink(),NSMakeRect(20,88,780,25));AddLabel(goals,@"Daily minutes",12,NSFontWeightMedium,Muted(),NSMakeRect(20,60,110,18));self.goalDayField=Input(goals,[@(self.data.dailyGoal) stringValue],NSMakeRect(20,23,110,30));AddLabel(goals,@"Weekly minutes",12,NSFontWeightMedium,Muted(),NSMakeRect(145,60,110,18));self.goalWeekField=Input(goals,[@(self.data.weeklyGoal) stringValue],NSMakeRect(145,23,110,30));
-    ActionButton(goals,@"Save goals",self,@selector(saveGoals:),NSMakeRect(270,23,115,30),YES);Toggle(goals,@"Track local activity",self.data.tracking,self,@selector(trackingChanged:),NSMakeRect(414,23,198,31));ActionButton(goals,@"Clear history…",self,@selector(clearActivity:),NSMakeRect(625,23,183,31),NO);AddLabel(goals,@"Activity stays on this Mac",12,NSFontWeightRegular,Muted(),NSMakeRect(414,60,390,18));
-    [self updateInsights];
-}
+#import "StudioPages.h"
 - (void)saveProfile {
     if(self.testingRestrictions||self.demoMode)return;
     if(self.ruleProtection.enabled){
@@ -954,15 +720,16 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     [self refreshQuickMenu];NSString *selected=self.paperRequested?self.profile[@"toneMode"]:@"color";
     for(PaperButton *button in self.toneButtons){button.state=[PWToneIDs()[button.tag] isEqualToString:selected];button.enabled=!self.monitorKey;[button setNeedsDisplay:YES];}
     if(!self.sliders.count)return;PaperSettings *edit=[self editSettings];NSArray *numbers=@[@(edit.desaturate),@(edit.warmth),@(edit.matte),@(edit.grain),@(edit.dim)];BOOL custom=[self editingCustomMonitor];
-    for(NSInteger i=0;i<5;i++){self.sliders[i].doubleValue=[numbers[i] doubleValue];self.sliders[i].enabled=i==0?(self.monitorKey==nil&&self.paper.saturationAvailable):(!self.monitorKey||custom);self.values[i].stringValue=i==0?(edit.desaturate?@"On":@"Off"): [NSString stringWithFormat:@"%.0f%%",100*[numbers[i] doubleValue]];}
+    self.grayscaleToggle.state=edit.desaturate>=.5;self.grayscaleToggle.enabled=self.monitorKey==nil&&self.paper.saturationAvailable;[self.grayscaleToggle setNeedsDisplay:YES];
+    for(NSUInteger i=0;i<self.sliders.count;i++){NSSlider *slider=self.sliders[i];CGFloat value=[numbers[slider.tag] doubleValue];slider.doubleValue=value;slider.enabled=!self.monitorKey||custom;self.values[i].stringValue=[NSString stringWithFormat:@"%.0f%%",100*value];}
     for(NSInteger i=0;i<(NSInteger)self.presetButtons.count;i++){self.presetButtons[i].state=edit.preset==i;self.presetButtons[i].enabled=!self.monitorKey||custom;[self.presetButtons[i] setNeedsDisplay:YES];}
-    self.preview.settings=edit;self.preview.enabled=!self.paper.enabled;[self.preview setNeedsDisplay:YES];
+    self.previewCaption.stringValue=self.paper.enabled?@"Showing the active screen appearance":@"Preview — enable paper to apply these settings";self.preview.settings=edit;self.preview.enabled=!self.paper.enabled;[self.preview setNeedsDisplay:YES];
 }
 - (void)presetChanged:(NSButton *)sender {
     if(!self.monitorKey){self.profile[@"toneMode"]=@"paper";self.paperRequested=YES;self.profile[@"paperEnabled"]=@YES;self.pauseUntil=nil;}
     PaperSettings *edit=[self editSettings];CGFloat gray=edit.desaturate;[edit applyPreset:sender.tag];if(self.monitorKey)edit.desaturate=gray;[self storeAppearance:edit];
 }
-- (void)resetAppearance:(id)sender {PaperSettings *edit=[self editSettings];CGFloat gray=edit.desaturate;[edit applyPreset:0];if(self.monitorKey)edit.desaturate=gray;[self storeAppearance:edit];}
+- (void)resetAppearance:(id)sender {PaperSettings *edit=[self editSettings];CGFloat gray=edit.desaturate;NSString *mode=self.profile[@"toneMode"];if(!self.monitorKey&&mode&&![mode isEqualToString:@"paper"]&&[PWToneIDs() containsObject:mode])[edit loadDictionary:PWToneAppearance(mode)];else [edit applyPreset:0];if(self.monitorKey)edit.desaturate=gray;[self storeAppearance:edit];}
 - (void)sliderChanged:(NSSlider *)slider {
     PaperSettings *edit=[self editSettings];CGFloat value=slider.doubleValue;switch(slider.tag){case 0:edit.desaturate=value>=.5?1:0;break;case 1:edit.warmth=value;break;case 2:edit.matte=value;break;case 3:edit.grain=value;break;case 4:edit.dim=value;break;}edit.preset=-1;[self storeAppearance:edit];
 }
@@ -1053,26 +820,27 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     }];
 }
 - (void)showQuickMenu:(id)sender {
-    if(NSApp.currentEvent.type==NSEventTypeRightMouseUp){[self.quickPopover close];self.status.menu=self.menu;[self.status.button performClick:nil];self.status.menu=nil;return;}
+    if(NSApp.currentEvent.type==NSEventTypeRightMouseUp){[self.quickPopover close];[self menuNeedsUpdate:self.menu];[self.menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,NSHeight(self.status.button.bounds)) inView:self.status.button];return;}
     if(self.quickPopover.shown){[self.quickPopover close];return;}
-    NSView *view=[[NSView alloc]initWithFrame:NSMakeRect(0,0,326,407)];view.wantsLayer=YES;view.layer.backgroundColor=Gray(.975).CGColor;
-    NSTextField *logo=AddLabel(view,@"paperwash.",27,NSFontWeightSemibold,Ink(),NSMakeRect(18,362,290,35));logo.font=[NSFont fontWithName:@"Georgia-Bold" size:25];
-    self.quickStatus=AddLabel(view,@"",12,NSFontWeightMedium,Muted(),NSMakeRect(19,335,288,21));
+    CGFloat width=350,height=464;NSView *view=[[NSView alloc]initWithFrame:NSMakeRect(0,0,width,height)];PWStyleSurface(view,PWCanvas(),0,nil);
+    NSView *header=Surface(view,NSMakeRect(14,height-89,width-28,75),PWRail(),12,nil);header.layer.masksToBounds=YES;
+    PWPhotoView *photo=[[PWPhotoView alloc]initWithFrame:NSMakeRect(width-155,0,127,75)];[header addSubview:photo];
+    Editorial(header,@"paperwash.",27,PWGray(.98),NSMakeRect(15,32,205,36));
+    self.quickStatus=AddLabel(header,@"",11,NSFontWeightMedium,PWGray(.76),NSMakeRect(16,11,182,19));self.quickStatus.lineBreakMode=NSLineBreakByTruncatingTail;
+    SmallLabel(view,@"Display modes",NSMakeRect(16,height-118,310,18));
     NSMutableArray *buttons=[NSMutableArray array],*sliders=[NSMutableArray array],*values=[NSMutableArray array];NSArray *names=PWToneNames();
-    for(NSInteger i=0;i<6;i++){PaperButton *b=ActionButton(view,names[i],self,@selector(toneButtonChanged:),NSMakeRect(18+i%3*98,293-i/3*36,92,31),NO);b.tag=i;[buttons addObject:b];}
-    self.quickToneButtons=buttons;RuleLine(view,NSMakeRect(18,246,290,1));
+    for(NSInteger i=0;i<6;i++){PaperButton *button=StyledButton(view,names[i],nil,PWButtonOutline,self,@selector(toneButtonChanged:),NSMakeRect(16+i%3*108,height-155-i/3*39,102,34),NO);button.tag=i;[buttons addObject:button];}self.quickToneButtons=buttons;
+    RuleLine(view,NSMakeRect(16,height-209,width-32,1));
     NSArray *labels=@[@"Warmth",@"Matte",@"Grain",@"Dimming"];
-    for(NSInteger i=0;i<4;i++){CGFloat y=218-i*38;AddLabel(view,labels[i],12,NSFontWeightMedium,Ink(),NSMakeRect(18,y,68,19));
-        NSSlider *slider=[[NSSlider alloc]initWithFrame:NSMakeRect(88,y,169,20)];slider.cell=[MonoSliderCell new];slider.minValue=0;slider.maxValue=1;slider.continuous=YES;slider.tag=i+1;slider.target=self;slider.action=@selector(quickSliderChanged:);[slider setAccessibilityLabel:labels[i]];[view addSubview:slider];[sliders addObject:slider];
-        NSTextField *value=AddLabel(view,@"",11,NSFontWeightMedium,Muted(),NSMakeRect(265,y,43,20));value.alignment=NSTextAlignmentRight;[values addObject:value];
+    for(NSInteger i=0;i<4;i++){
+        CGFloat y=height-240-i*35;AddLabel(view,labels[i],12,NSFontWeightMedium,PWInk(),NSMakeRect(16,y,68,21));NSSlider *slider=[[NSSlider alloc]initWithFrame:NSMakeRect(88,y,198,22)];slider.cell=[MonoSliderCell new];slider.minValue=0;slider.maxValue=1;slider.continuous=YES;slider.tag=i+1;slider.target=self;slider.action=@selector(quickSliderChanged:);[slider setAccessibilityLabel:labels[i]];[view addSubview:slider];[sliders addObject:slider];NSTextField *value=SmallLabel(view,@"",NSMakeRect(293,y,41,21));value.alignment=NSTextAlignmentRight;[values addObject:value];
     }
-    self.quickSliders=sliders;self.quickValues=values;RuleLine(view,NSMakeRect(18,94,290,1));
-    ActionButton(view,@"Open Desk",self,@selector(openDesk:),NSMakeRect(18,50,141,33),YES);
-    ActionButton(view,@"Appearance",self,@selector(openAppearance:),NSMakeRect(167,50,141,33),NO);
-    ActionButton(view,@"Temporary color",self,@selector(temporaryColor:),NSMakeRect(18,11,141,30),NO);
-    ActionButton(view,@"Desktop",self,@selector(hideStudio:),NSMakeRect(167,11,141,30),NO);
-    NSViewController *controller=[NSViewController new];controller.view=view;self.quickPopover=[NSPopover new];self.quickPopover.contentViewController=controller;self.quickPopover.contentSize=view.frame.size;self.quickPopover.behavior=NSPopoverBehaviorTransient;self.quickPopover.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];
-    [self refreshQuickMenu];[self.quickPopover showRelativeToRect:self.status.button.bounds ofView:self.status.button preferredEdge:NSRectEdgeMinY];
+    self.quickSliders=sliders;self.quickValues=values;RuleLine(view,NSMakeRect(16,104,width-32,1));
+    StyledButton(view,@"Open Desk",@"square.grid.2x2",PWButtonRegular,self,@selector(openDesk:),NSMakeRect(16,61,156,34),YES);
+    StyledButton(view,@"Appearance",@"slider.horizontal.3",PWButtonOutline,self,@selector(openAppearance:),NSMakeRect(178,61,156,34),NO);
+    StyledButton(view,@"30s color",@"sun.max",PWButtonQuiet,self,@selector(temporaryColor:),NSMakeRect(16,18,156,32),NO);
+    StyledButton(view,@"Back to desktop",@"rectangle.portrait.and.arrow.right",PWButtonQuiet,self,@selector(hideStudio:),NSMakeRect(178,18,156,32),NO);
+    NSViewController *controller=[NSViewController new];controller.view=view;self.quickPopover=[NSPopover new];self.quickPopover.contentViewController=controller;self.quickPopover.contentSize=view.frame.size;self.quickPopover.behavior=NSPopoverBehaviorTransient;self.quickPopover.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];[self refreshQuickMenu];[self.quickPopover showRelativeToRect:self.status.button.bounds ofView:self.status.button preferredEdge:NSRectEdgeMinY];
 }
 - (void)hideStudio:(id)sender {[self.quickPopover close];[self.window orderOut:nil];[self.desk hideTools];[NSApp hide:nil];}
 - (void)openAppearance:(id)sender {self.tab=TabDisplay;[self buildStudio];[self showStudio:nil];}
@@ -1420,8 +1188,8 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     if(self.ruleProtectionStatus){NSDate *unlock=self.ruleProtection.unlockAt;self.ruleProtectionStatus.stringValue=(!self.demoMode&&!self.ruleProtection.enabled&&[NSUserDefaults.standardUserDefaults boolForKey:@"ruleProtectionEnabled"])?@"Keychain unavailable · owner recovery":self.ruleProtection.enabled?(unlock&&unlock.timeIntervalSinceNow>0?[NSString stringWithFormat:@"Rule change delay · %@",Clock(ceil(unlock.timeIntervalSinceNow))]:@"Passcode protection active"):self.protectLimits?@"Owner authentication active":@"Ordinary authentication off";}
     if(self.guardStatus)self.guardStatus.stringValue=self.inputGuard.running?@"Enhanced input protection active":self.enhancedRequested?@"Awaiting Accessibility permission":@"Standard access shield active";
     self.guardButton.title=self.inputGuard.running?@"Disable enhanced protection":self.enhancedRequested?@"Check permission…":@"Enable enhanced protection…";[self.guardButton setNeedsDisplay:YES];
-    if(self.showSiteLimits){for(NSDictionary *limit in self.data.siteLimits){NSString *domain=limit[@"domain"];NSInteger used=[self.data secondsForSite:domain date:NSDate.date],minutes=[limit[@"minutes"] integerValue];self.limitUsageLabels[domain].stringValue=[limit[@"alwaysBlocked"] boolValue]?@"All day":minutes?[NSString stringWithFormat:@"%@ / %ldm",PWDurationString(used),(long)minutes]:@"Schedule only";NSDictionary *rule=[self siteRestrictionForHost:domain];NSDate *grace=[self.data graceUntil:[@"site:" stringByAppendingString:domain] date:NSDate.date];self.limitStatusLabels[domain].stringValue=grace?[NSString stringWithFormat:@"Extension · %@",Clock(grace.timeIntervalSinceNow)]:rule?rule[@"reason"]:limit[@"enabled"]&&![limit[@"enabled"] boolValue]?@"Restriction disabled":@"Available";}return;}
-    for(NSDictionary *limit in self.data.limits){NSString *identifier=limit[@"id"];NSInteger seconds=[self.data limitSecondsForApp:identifier date:NSDate.date],minutes=[limit[@"minutes"] integerValue];
+    if(self.showSiteLimits){for(NSDictionary *limit in self.data.siteLimits){NSString *domain=limit[@"domain"];NSInteger used=[self.data secondsForSite:domain date:NSDate.date],minutes=[limit[@"minutes"] integerValue];self.limitProgressBars[domain].fraction=[limit[@"alwaysBlocked"] boolValue]?1:minutes?used/(minutes*60.0):0;self.limitUsageLabels[domain].stringValue=[limit[@"alwaysBlocked"] boolValue]?@"All day":minutes?[NSString stringWithFormat:@"%@ / %ldm",PWDurationString(used),(long)minutes]:@"Schedule only";NSDictionary *rule=[self siteRestrictionForHost:domain];NSDate *grace=[self.data graceUntil:[@"site:" stringByAppendingString:domain] date:NSDate.date];self.limitStatusLabels[domain].stringValue=grace?[NSString stringWithFormat:@"Extension · %@",Clock(grace.timeIntervalSinceNow)]:rule?rule[@"reason"]:limit[@"enabled"]&&![limit[@"enabled"] boolValue]?@"Restriction disabled":@"Available";}return;}
+    for(NSDictionary *limit in self.data.limits){NSString *identifier=limit[@"id"];NSInteger seconds=[self.data limitSecondsForApp:identifier date:NSDate.date],minutes=[limit[@"minutes"] integerValue];self.limitProgressBars[identifier].fraction=[limit[@"alwaysBlocked"] boolValue]?1:minutes?seconds/(minutes*60.0):0;
         self.limitUsageLabels[identifier].stringValue=[limit[@"alwaysBlocked"] boolValue]?@"All day":minutes?[NSString stringWithFormat:@"%@ / %ldm",PWDurationString(seconds),(long)minutes]:@"Schedule only";
         NSDictionary *restriction=[self.data restrictionForApp:identifier date:NSDate.date];NSDate *override=[self.data graceUntil:[@"app:" stringByAppendingString:identifier] date:NSDate.date];NSString *status;
         if(override&&override.timeIntervalSinceNow>0)status=[NSString stringWithFormat:@"Emergency access · %@",Clock((NSInteger)ceil(override.timeIntervalSinceNow))];
@@ -1449,24 +1217,29 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
 - (void)trackingChanged:(NSButton *)sender {self.data.tracking=sender.state==NSControlStateValueOn;[self saveProfile];[self updateInsights];}
 - (void)clearActivity:(id)sender {NSAlert *alert=[NSAlert new];alert.messageText=@"Clear local activity history?";alert.informativeText=@"Focus time, app usage, completed sessions and distraction counts will be deleted. Your workspaces and limits will remain.";[alert addButtonWithTitle:@"Clear history"];[alert addButtonWithTitle:@"Cancel"];[alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response){if(response==NSAlertFirstButtonReturn){for(NSDictionary *limit in self.data.limits)[self.data preserveLimitUsageForApp:limit[@"id"]];[self.data.activity removeAllObjects];[self saveProfile];[self updateInsights];}}];}
 - (void)updateInsights {
-    if(!self.insightFocus)return;NSDictionary *today=[self.data today];self.insightFocus.stringValue=PWDurationString([today[@"focus"] integerValue]);self.insightSessions.stringValue=[today[@"sessions"] stringValue]?:@"0";self.insightDistractions.stringValue=[today[@"interruptions"] stringValue]?:@"0";
+    if(!self.insightFocus)return;NSDictionary *today=[self.data today];NSInteger focus=[today[@"focus"] integerValue];
+    self.insightFocus.stringValue=PWDurationString(focus);self.insightSessions.stringValue=[today[@"sessions"] stringValue]?:@"0";self.insightDistractions.stringValue=[today[@"interruptions"] stringValue]?:@"0";self.insightProgress.fraction=focus/(MAX(1,self.data.dailyGoal)*60.0);
     NSMutableArray *minutes=[NSMutableArray array],*labels=[NSMutableArray array];NSInteger total=0;NSDateFormatter *format=[NSDateFormatter new];format.dateFormat=@"EEE";
     for(NSInteger i=6;i>=0;i--){NSDate *date=[NSCalendar.currentCalendar dateByAddingUnit:NSCalendarUnitDay value:-i toDate:NSDate.date options:0];NSInteger m=[self.data.activity[PWDateKey(date)][@"focus"] integerValue]/60;[minutes addObject:@(m)];[labels addObject:[format stringFromDate:date]];total+=m;}
-    self.insightWeekly.stringValue=[NSString stringWithFormat:@"%ld / %ld minutes · daily goal %ldm",(long)total,(long)self.data.weeklyGoal,(long)self.data.dailyGoal];self.weekChart.minutes=minutes;self.weekChart.labels=labels;self.weekChart.goal=self.data.dailyGoal;[self.weekChart setNeedsDisplay:YES];
-    for(NSView *sub in [self.usageList.subviews copy])[sub removeFromSuperview];NSArray *apps=[today[@"apps"] allValues];apps=[apps sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){return [b[@"seconds"] compare:a[@"seconds"]];}];
-    if(!apps.count)Wrap(self.usageList,self.data.tracking?@"Activity will appear as you work.":@"Local activity tracking is paused.",12,Muted(),NSMakeRect(0,100,367,42));
-    NSInteger maxSeconds=apps.count?[apps.firstObject[@"seconds"] integerValue]:1;
-    for(NSInteger i=0;i<(NSInteger)MIN(5,apps.count);i++){NSDictionary *app=apps[i];CGFloat y=141-i*31;AddLabel(self.usageList,app[@"name"],12,NSFontWeightMedium,Ink(),NSMakeRect(0,y,180,19));NSTextField *value=AddLabel(self.usageList,PWDurationString([app[@"seconds"] integerValue]),11,NSFontWeightMedium,Muted(),NSMakeRect(290,y,77,18));value.alignment=NSTextAlignmentRight;NSView *bar=[[NSView alloc]initWithFrame:NSMakeRect(0,y-6,367*[app[@"seconds"] doubleValue]/MAX(1,maxSeconds),3)];bar.wantsLayer=YES;bar.layer.cornerRadius=1.5;bar.layer.backgroundColor=Gray(.23).CGColor;[self.usageList addSubview:bar];}
+    self.insightWeekly.stringValue=[NSString stringWithFormat:@"%ld / %ld minutes · %@ daily goal",(long)total,(long)self.data.weeklyGoal,PWDurationString(self.data.dailyGoal*60)];self.weekChart.minutes=minutes;self.weekChart.labels=labels;self.weekChart.goal=self.data.dailyGoal;[self.weekChart setNeedsDisplay:YES];
+    for(NSView *sub in [self.usageList.subviews copy])[sub removeFromSuperview];
+    NSArray *apps=[[today[@"apps"] allValues] sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b){return [b[@"seconds"] compare:a[@"seconds"]];}];CGFloat w=NSWidth(self.usageList.bounds),h=NSHeight(self.usageList.bounds);
+    if(!apps.count){Wrap(self.usageList,self.data.tracking?@"Activity will appear as you work.":@"Local activity tracking is paused.",13,PWMute(),NSMakeRect(0,MAX(0,h-56),w,48));return;}
+    NSInteger maxSeconds=MAX(1,[apps.firstObject[@"seconds"] integerValue]);CGFloat step=MIN(47,h/5);
+    for(NSInteger i=0;i<(NSInteger)MIN(5,apps.count);i++){NSDictionary *app=apps[i];CGFloat y=h-24-i*step;
+        NSTextField *name=AddLabel(self.usageList,app[@"name"],13,NSFontWeightMedium,PWInk(),NSMakeRect(0,y,w-88,22));name.lineBreakMode=NSLineBreakByTruncatingTail;NSTextField *value=SmallLabel(self.usageList,PWDurationString([app[@"seconds"] integerValue]),NSMakeRect(w-82,y,82,20));value.alignment=NSTextAlignmentRight;
+        PWProgressView *bar=[[PWProgressView alloc]initWithFrame:NSMakeRect(0,y-6,w,4)];bar.fraction=[app[@"seconds"] doubleValue]/maxSeconds;[self.usageList addSubview:bar];
+    }
 }
 - (void)updateLiveUI {
-    BOOL active=self.paper.enabled;NSString *paperLabel=active?[NSString stringWithFormat:@"%@ mode on",PWToneName(self.profile[@"toneMode"])]:self.autoColorPaused?@"App color exception":self.pauseUntil?@"True color paused":@"Paper mode off";self.displayStatus.stringValue=[NSString stringWithFormat:@"%@    ·    %@",paperLabel,[self.profile[@"adaptive"] boolValue]?@"Adaptive appearance":@"Manual appearance"];
-    self.paperButton.title=self.paperRequested?@"Disable paper":@"Enable paper";[self.paperButton setNeedsDisplay:YES];self.pauseButton.enabled=self.paperRequested;self.pauseButton.title=self.pauseUntil?Clock((NSInteger)ceil(self.pauseUntil.timeIntervalSinceNow)):@"True color";[self.pauseButton setNeedsDisplay:YES];
+    BOOL active=self.paper.enabled;NSString *paperLabel=active?[NSString stringWithFormat:@"%@ mode on",PWToneName(self.profile[@"toneMode"])]:self.autoColorPaused?@"App color exception":self.pauseUntil?@"True color paused":@"Paper mode off";self.displayStatus.stringValue=[NSString stringWithFormat:@"%@  ·  %@",paperLabel,[self.profile[@"adaptive"] boolValue]?@"Adaptive appearance":@"Manual appearance"];
+    self.paperButton.title=self.paperRequested?@"Disable paper":@"Enable paper";self.paperButton.primary=!self.paperRequested;[self.paperButton setNeedsDisplay:YES];self.pauseButton.enabled=self.paperRequested;self.pauseButton.title=self.pauseUntil?Clock((NSInteger)ceil(self.pauseUntil.timeIntervalSinceNow)):@"30s color";[self.pauseButton setNeedsDisplay:YES];
     NSInteger seconds=self.focusPhase?(NSInteger)ceil(self.focusEnd.timeIntervalSinceNow):[self.profile[@"focusMinutes"] integerValue]*60;
-    self.clockLabel.stringValue=Clock(seconds);self.sessionStatus.stringValue=self.cooldownUntil&&self.cooldownUntil.timeIntervalSinceNow>0?[NSString stringWithFormat:@"Cooldown · %@",Clock((NSInteger)ceil(self.cooldownUntil.timeIntervalSinceNow))]:self.focusPhase?[NSString stringWithFormat:@"%@  ·  %@",self.focusPhase==1?@"Focus active":@"Break",Clock(seconds)]:self.appLockActive?@"App Lock active":@"";
+    self.clockLabel.stringValue=Clock(seconds);NSInteger duration=(self.focusPhase==2?[self.profile[@"breakMinutes"] integerValue]:[self.profile[@"focusMinutes"] integerValue])*60;self.focusDial.fraction=self.focusPhase?seconds/(CGFloat)MAX(1,duration):1;[self updateDeskProgress];self.sessionStatus.stringValue=self.cooldownUntil&&self.cooldownUntil.timeIntervalSinceNow>0?[NSString stringWithFormat:@"Cooldown · %@",Clock((NSInteger)ceil(self.cooldownUntil.timeIntervalSinceNow))]:self.focusPhase?[NSString stringWithFormat:@"%@  ·  %@",self.focusPhase==1?@"Focus active":@"Break",Clock(seconds)]:self.appLockActive?@"App Lock active":@"";
     self.sidebarStatus.stringValue=self.focusPhase?[NSString stringWithFormat:@"%@  %@",self.focusPhase==1?@"Focus":@"Break",Clock(seconds)]:self.appLockActive?@"App Lock active":@"Ready to work";
     self.appModeChoice.enabled=!(self.focusPhase==1&&[self.profile[@"strict"] boolValue]);self.webModeChoice.enabled=!(self.focusPhase==1&&[self.profile[@"strict"] boolValue]);self.domainsField.editable=!(self.focusPhase==1&&[self.profile[@"strict"] boolValue]);self.focusMinutesField.enabled=self.focusPhase==0;self.breakMinutesField.enabled=self.focusPhase==0;self.cooldownField.enabled=self.focusPhase==0;self.strictButton.enabled=self.focusPhase==0;
-    self.focusButton.title=self.focusPhase==2?@"End break":self.focusPhase==1?@"End focus":@"Start focus";[self.focusButton setNeedsDisplay:YES];
-    if(self.cooldownUntil&&self.cooldownUntil.timeIntervalSinceNow>0)self.focusNote.stringValue=[NSString stringWithFormat:@"Strict cooldown · %@ remaining",Clock((NSInteger)ceil(self.cooldownUntil.timeIntervalSinceNow))];else self.focusNote.stringValue=self.focusPhase==1?@"Focus interval in progress":self.focusPhase==2?@"Take a break":@"Choose a duration and get started";
+    self.focusButton.title=self.focusPhase==2?@"End break":self.focusPhase==1?@"End focus":@"Start focus";self.focusButton.symbol=self.focusPhase?@"stop.fill":@"play.fill";[self.focusButton setNeedsDisplay:YES];
+    if(self.cooldownUntil&&self.cooldownUntil.timeIntervalSinceNow>0)self.focusNote.stringValue=[NSString stringWithFormat:@"Strict cooldown · %@ remaining",Clock((NSInteger)ceil(self.cooldownUntil.timeIntervalSinceNow))];else self.focusNote.stringValue=self.focusPhase==1?@"Focus interval in progress":self.focusPhase==2?@"Take a break":@"Ready for a focus session";
     self.browserStatus.stringValue=PWBrowserConnected()?@"Browser connected":self.inputGuard.running?@"Accessibility active":@"Connect browser";
     self.windDownStatus.stringValue=[self.data.windDown[@"enabled"] boolValue]?[NSString stringWithFormat:@"%@–%@ · %lu apps / %lu sites",self.data.windDown[@"start"],self.data.windDown[@"end"],(unsigned long)[self.data.windDown[@"apps"] count],(unsigned long)[self.data.windDown[@"domains"] count]]:@"Wind-down is off";
     self.lockLabel.stringValue=self.lockedApp?(self.appLockActive?[NSString stringWithFormat:@"%@ · %@",self.lockedApp[@"name"],Clock((NSInteger)ceil(self.appLockEnd.timeIntervalSinceNow))]:self.lockedApp[@"name"]):@"Choose an app to work in";self.appLockButton.enabled=self.lockedApp!=nil;self.appLockChoose.enabled=!self.appLockActive;self.appLockButton.title=self.appLockActive?@"Unlock apps":@"Lock to app";[self.appLockButton setNeedsDisplay:YES];[self.appLockChoose setNeedsDisplay:YES];self.limitText.stringValue=[self limitSummary];
@@ -1516,5 +1289,9 @@ int main(int argc,const char *argv[]){@autoreleasepool{
     NSMenuItem *editItem=[NSMenuItem new];[mainMenu addItem:editItem];NSMenu *editMenu=[[NSMenu alloc]initWithTitle:@"Edit"];editItem.submenu=editMenu;
     [editMenu addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];[editMenu addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];[editMenu addItem:NSMenuItem.separatorItem];
     [editMenu addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];[editMenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];[editMenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];[editMenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+    NSMenuItem *viewItem=[NSMenuItem new];[mainMenu addItem:viewItem];NSMenu *viewMenu=[[NSMenu alloc]initWithTitle:@"View"];viewItem.submenu=viewMenu;
+    NSMenuItem *palette=[viewMenu addItemWithTitle:@"Find anything" action:@selector(openCommandPalette:) keyEquivalent:@"k"];palette.target=delegate;[viewMenu addItem:NSMenuItem.separatorItem];
+    NSArray *navNames=@[@"Desk",@"Appearance",@"Focus",@"Screen Time",@"Automation",@"Activity"];NSArray *navTags=@[@(TabDesk),@(TabDisplay),@(TabFocus),@(TabScreenTime),@(TabAutomation),@(TabInsights)];
+    for(NSInteger i=0;i<6;i++){NSMenuItem *item=[viewMenu addItemWithTitle:navNames[i] action:@selector(selectTab:) keyEquivalent:[NSString stringWithFormat:@"%ld",(long)i+1]];item.target=delegate;item.tag=[navTags[i] integerValue];}
     app.mainMenu=mainMenu;app.delegate=delegate;[app run];
 }return 0;}
