@@ -1,16 +1,29 @@
 const HOST = 'local.paperwash.focus';
-const RULE_ID = 7001;
+const RULE_IDS = [7001, 7002];
 let port = null;
 let lastSignature = '';
 let chain = Promise.resolve();
 
 function rulesFor(policy) {
   const domains = Array.isArray(policy.domains) ? policy.domains.filter(x => typeof x === 'string' && x.length > 0) : [];
-  if (!policy.active || !domains.length || ![1, 2].includes(policy.mode)) return [];
-  const condition = { urlFilter: '|http', resourceTypes: ['main_frame'] };
-  if (policy.mode === 1) condition.requestDomains = domains;
-  else condition.excludedRequestDomains = domains;
-  return [{ id: RULE_ID, priority: 1, action: { type: 'redirect', redirect: { extensionPath: '/blocked.html' } }, condition }];
+  const grace = Array.isArray(policy.grace) ? policy.grace : [];
+  const rules = [];
+  const redirect = { type: 'redirect', redirect: { regexSubstitution: chrome.runtime.getURL('blocked.html') + '#\\1' } };
+  if (policy.active && domains.length && [1, 2].includes(policy.mode)) {
+    const condition = { regexFilter: '^(https?://.*)$', resourceTypes: ['main_frame'] };
+    if (policy.mode === 1) {
+      condition.requestDomains = domains;
+      if (grace.length) condition.excludedRequestDomains = grace;
+    } else condition.excludedRequestDomains = [...new Set([...domains, ...grace])];
+    rules.push({ id: RULE_IDS[0], priority: 1, action: redirect, condition });
+  }
+  const blocked = Object.keys(policy.blocked || {});
+  if (blocked.length) {
+    const condition = { regexFilter: '^(https?://.*)$', resourceTypes: ['main_frame'], requestDomains: blocked };
+    if (grace.length) condition.excludedRequestDomains = grace;
+    rules.push({ id: RULE_IDS[1], priority: 2, action: redirect, condition });
+  }
+  return rules;
 }
 
 function synchronize(policy, connected) {
@@ -18,15 +31,35 @@ function synchronize(policy, connected) {
     const rules = rulesFor(policy);
     const signature = JSON.stringify(rules);
     if (signature !== lastSignature) {
-      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [RULE_ID], addRules: rules });
+      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: RULE_IDS, addRules: rules });
       lastSignature = signature;
     }
-    await chrome.storage.local.set({ connected, workspace: policy.workspace || '', active: !!rules.length, mode: policy.mode || 0, count: (policy.domains || []).length, domains: Array.isArray(policy.domains) ? policy.domains : [], error: "" });
+    await chrome.storage.local.set({
+      connected, workspace: policy.workspace || '', active: !!rules.length,
+      workspaceActive: !!policy.active, mode: policy.mode || 0,
+      count: (policy.domains || []).length, domains: policy.domains || [],
+      blocked: policy.blocked || {}, grace: policy.grace || [], error: ''
+    });
     await chrome.action.setBadgeText({ text: rules.length ? 'ON' : '' });
     await chrome.action.setBadgeBackgroundColor({ color: '#202020' });
   }).catch(async error => {
     await chrome.storage.local.set({ connected, active: false, error: String(error) });
   });
+}
+
+// Only the foreground hostname leaves the browser. Paths and titles are never sent.
+async function sendActivity() {
+  if (!port) return;
+  try {
+    const window = await chrome.windows.getLastFocused();
+    const [tab] = await chrome.tabs.query({ active: true, windowId: window.id });
+    let host = '';
+    const url = new URL(tab?.url || 'about:blank');
+    if (['http:', 'https:'].includes(url.protocol)) host = url.hostname;
+    port?.postMessage({ type: 'active', host, focused: !!window.focused });
+  } catch (_) {
+    try { port?.postMessage({ type: 'active', host: '', focused: false }); } catch (_) {}
+  }
 }
 
 function connect() {
@@ -40,6 +73,7 @@ function connect() {
       lastSignature = '';
       synchronize({}, false);
     });
+    sendActivity();
   } catch (_) {
     port = null;
     synchronize({}, false);
@@ -50,4 +84,8 @@ chrome.runtime.onStartup.addListener(connect);
 chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === 'paperwash-reconnect') connect(); });
 chrome.alarms.create('paperwash-reconnect', { periodInMinutes: 0.5 });
 chrome.runtime.onMessage.addListener(message => { if (message.type === 'reconnect') connect(); });
+chrome.tabs.onActivated.addListener(sendActivity);
+chrome.tabs.onUpdated.addListener((_, change, tab) => { if (tab.active && change.url) sendActivity(); });
+chrome.windows.onFocusChanged.addListener(sendActivity);
+setInterval(sendActivity, 2000);
 connect();

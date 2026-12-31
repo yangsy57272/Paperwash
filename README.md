@@ -1,15 +1,37 @@
 <h1 align="center">paperwash.</h1>
-<p align="center"><b>A calmer, more intentional Mac.</b><br>Paper-like displays, task-specific workspaces and distraction-free sessions.</p>
+<p align="center"><b>Make your Mac feel like paper.</b><br>A monochrome desk, reading tools, display tones and Screen Time controls.</p>
 <p align="center">
   <a href="https://github.com/yangsy57272/Paperwash/releases/latest">Download for macOS</a> ·
-  <a href="#workspaces">Workspaces</a> ·
-  <a href="#chrome-companion">Chrome companion</a> ·
+  <a href="#the-desk">Desk</a> ·
+  <a href="#screen-time">Screen Time</a> ·
+  <a href="#browser-companion">Browser companion</a> ·
   <a href="#development">Development</a>
 </p>
 
-![Paperwash's monochrome appearance workspace with reading preview and display fine-tuning](Screenshots/appearance.png)
+![The Paperwash Desk, with a quiet clock, application launcher, library, writer, browser and sketchbook](Screenshots/desk.png)
 
-Paperwash is a native macOS utility that combines a paper-inspired display finish with focus tools. Build a workspace for the kind of work you're doing, customize its appearance and rules, and switch between tasks from the main window or menu bar.
+Paperwash is a native macOS utility for reading, study and intentional work. Its lightweight menu bar provides direct access to display modes and the full studio brings together workspaces, focus sessions, Screen Time rules and a local desk.
+
+## The Desk
+
+- Pin and search applications, and search your local reading library.
+- Import PDFs, EPUBs and plain text. The reader remembers pages, chapters or scroll position. Save selected passages and margin notes, change reading size, or arrange a PDF and the writer side by side.
+- Write and export Markdown notes. Sketch with a mouse or trackpad on a ruled notebook page and export PNG.
+- Use an integrated quiet browser with grayscale webpages, suppressed CSS transitions and animations, user-initiated media playback, bookmarks and local HTML. Turn a text article into a reading-library document.
+
+All of these tools belong to the same Paperwash app. Imported documents and notes stay in the local Desk directory.
+
+## A display for reading
+
+![Six monochrome control buttons, a filter preview, paper finishes and display controls](Screenshots/appearance.png)
+
+- Six modes for different times and tasks, including Paper, True color, Dusk, Amber, Ember and Red.
+- Cotton, Graphite and Ivory finishes with adjustable grayscale, warmth, matte softness, stationary grain and software dimming.
+- Individual monitor tone adjustments, a filter preview, three daily tone transitions and gradual adaptive evening adjustments.
+- Per-application true-color exceptions and a 30-second true-color shortcut.
+- Optional high-backlight software dimming, battery preference, temporal dithering controls and sharper font rendering on supported Macs.
+
+A display restoration helper returns the captured settings on exit or unexpected process termination. Hardware support varies and the high-backlight and dithering features are optional.
 
 ## Workspaces
 
@@ -17,106 +39,101 @@ Paperwash is a native macOS utility that combines a paper-inspired display finis
 | --- | --- |
 | Study | Notes, reading, browser-based research and coursework |
 | Writing | Essays, documents and reference material |
-| Coding | Editors, terminals and documentation in muted color |
+| Coding | Editors, terminals and technical reference |
 | Night | Warmer, dimmer appearance for evening work |
-| Creative | Full-color display for visual work |
+| Creative | Full-color visual work |
 
-Create, rename, duplicate or remove workspaces. Each stores its own paper finish, independent monitor tone adjustments, app and website rules, work and break durations, strict cooldown, assigned apps and schedule. Click a workspace to activate it or switch from the menu bar. The default app lists are suggestions you can edit.
-
-## A display for reading
-
-- Three finishes: Cotton, Graphite and Ivory.
-- Adjustable grayscale, warmth, matte softness, stationary grain and software dimming.
-- Live preview and separate tone/texture settings for connected displays. Grayscale is a system-wide setting.
-- Adaptive evening warmth and dimming, optional daily schedules and automatic workspace switching when assigned apps become active.
-- Temporary true color for 30 seconds, without losing the current finish.
+Create, rename, duplicate and switch workspaces. Each saves its display settings, monitor adjustments, app and website rules, session timing and activation schedule. Set automatic workspace changes for specific hours or foreground applications.
 
 ## Focus
 
-![The Focus page, showing a work timer, application rules, website rules, App Lock and daily app limits](Screenshots/focus.png)
+![The Focus page with a timer, allowlist and blocklist controls, website domains and Guided App Lock](Screenshots/focus.png)
 
-Choose work and break durations and configure an allowed or blocked app list. Start a focus session to activate those rules. Use a strict cooldown to make ending a session early an intentional choice. Rules can also stay active outside timed sessions.
+Choose a work and break interval, choose an application allowlist or blocklist, and start focus. A strict cooldown makes early endings deliberate. Rules can stay active outside timed sessions.
 
-**Guided App Lock** keeps you in one selected application, such as Chrome for Google Search and local HTML documents, for a configurable duration. A restriction shield appears if you attempt to use another app. Early unlocking uses macOS owner authentication; the selected app's own Screen Time limits still apply. Open documents and background tasks are preserved.
+**Guided App Lock** allows one selected application for a configurable interval. For example, allow Chrome together with Google domains and local HTML while other applications are restricted. Daily Screen Time rules still apply. Desk tools are unavailable during a single-app lock.
 
 ## Screen Time
 
-![Paperwash Screen Time with app allowances, restriction status, enhanced protection and Guided App Lock](Screenshots/screen-time.png)
+![Application limits, website mode, enhanced protection and Guided App Lock](Screenshots/screen-time.png)
 
-Add an application, choose a daily time allowance, optionally set recurring blocked hours, or pause the app for a specified period. Daily counters reset at local midnight and continue measuring foreground screen time during passive reading or video. These counters are independent of Insights, so pausing tracking or clearing history does not reset an active allowance.
+- Set individual app and website time allowances, recurring blocked hours or all-day restrictions. Add temporary pauses for applications.
+- Daily budgets track foreground time independently of optional Insights history and reset at local midnight.
+- Use an **Evening wind-down** to pause selected apps and domains until morning. A 15-minute reminder is available with notification permission.
+- Request a five-minute extension once per restricted app or website per day, using macOS owner authentication.
+- Optionally enable a rule passcode in **Screen Time → Passcode & rule changes**. Protected rules, counters and passcode verification data are backed up in the login Keychain. Weakening protected rules requires a ten-minute waiting period and authorization.
 
-When a restricted app becomes active, Paperwash presents an opaque, click-blocking shield on all connected displays, takes keyboard focus and temporarily disables ordinary app switching while the shield is visible. The countdown shows the next available time. Return to another permitted app without ending the restriction, or authorize five minutes of emergency access using macOS owner authentication. At expiry the restriction releases automatically. The original presentation options are restored when the shield closes.
+![A full-screen application restriction shield showing the allowed time and return controls](Screenshots/shield.png)
 
-![Example of the fullscreen Screen Time access shield with a countdown and return and emergency-access controls](Screenshots/shield.png)
+Restricted applications present a click-blocking shield that takes keyboard focus across connected displays. Return to a permitted app or wait for the restriction to expire. Enhanced protection requests Accessibility permission to intercept input to a restricted foreground app. The Screen Time page includes a five-second preview, a Guided App Lock duration setting and direct access to macOS Screen Time.
 
-The **Screen Time** page includes a five-second shield preview, a configurable Guided App Lock duration and protection for modifying, disabling or removing limits. Enhanced protection optionally requests macOS Accessibility permission to suppress input when a restricted app becomes foreground before the shield appears. Paperwash only checks the foreground app and input-event category; it does not record keystrokes. The shield works without that optional permission.
+### Browser companion
 
-Paperwash's limits are enforced while Paperwash is running. Its normal Quit action can require owner authentication and system Force Quit remains available. For OS-managed restrictions that continue even when Paperwash is closed, use the **Open macOS Screen Time** button and configure Apple’s **Block at end of limit** option. See [Apple's Screen Time guide](https://support.apple.com/guide/mac-help/mchl630bc02f/mac) and [Guided Access guide](https://support.apple.com/guide/iphone/lock-iphone-to-one-app-iph7fad0d10/ios).
+Paperwash's built-in browser applies website rules immediately. Chromium-based browsers can use the supplied companion for site allowances, schedules, workspace domains and existing-tab overlays. The companion sends the current hostname through local native messaging when its browser is active. Search terms, URL paths and page titles stay in the browser.
 
-### Chrome companion
+1. Open **Focus → Connect browsers** in Paperwash.
+2. Choose your browser and open its extensions page.
+3. Enable Developer mode, choose **Load unpacked**, and select the revealed `BrowserExtension` folder inside Paperwash.app.
+4. Save workspace domains or create a restriction in **Screen Time → Websites**. The browser toolbar indicator shows connection and rule status.
 
-Website rules support allowlists and blocklists of domains, applying to main-page navigation in Chrome. HTTP(S) tabs that are already open receive a temporary focus overlay so they can resume without reloading. Local HTML and browser settings remain accessible. The extension uses local native messaging without browsing-history collection.
-
-1. Open Paperwash, select **Focus**, and click **Connect Chrome**. This registers Paperwash's local messaging host.
-2. In Chrome, open `chrome://extensions`, enable Developer mode and click **Load unpacked**.
-3. Select the `BrowserExtension` folder revealed by Paperwash, located in the app's `Contents/Resources` directory.
-4. Set a website rule, save domains, and start a focus session or enable rules outside sessions. The Chrome toolbar companion indicates whether rules are active.
-
-The companion supports Google Chrome through an unpacked extension. If Paperwash is moved to another folder, click Connect Chrome again to update the native host location.
+The companion is intended for Chrome, Edge, Brave, Arc and Vivaldi. Safari and Firefox have best-effort address-bar detection when Accessibility is enabled. A browser's private-window rules depend on its extension permissions. Local HTML remains available. Reload the unpacked extension after a Paperwash update.
 
 ## Automation and insights
 
-<p><img src="Screenshots/automation.png" width="49%" alt="Automation settings for schedules, assigned apps, adaptive appearance and continuity"> <img src="Screenshots/insights.png" width="49%" alt="Illustrative local activity dashboard with focus totals, app usage, seven-day chart and goals"></p>
+<p><img src="Screenshots/automation.png" width="49%" alt="Daily and per-app automation, adaptive appearance and wind-down"> <img src="Screenshots/insights.png" width="49%" alt="Illustrative local focus totals, app activity, goals and seven-day history"></p>
 
-- Schedule workspaces at specific local times, including overnight windows, and assign foreground apps to specific workspaces. Active focus sessions and App Lock take precedence over automatic switching.
-- Review daily focused time, completed work intervals, blocked app attempts, foreground app usage and a seven-day chart.
-- Set daily and weekly focus goals. Activity stays on the device, and tracking can be paused or cleared. The Insights screenshot uses fictional example data.
+Track daily and weekly focused time, completed work intervals, blocked app attempts and foreground application use. Set goals, pause optional tracking, and clear activity history. The example screenshots contain fictional data.
 
 ### Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| Control + Option + P | Toggle the current paper mode |
-| Control + Option + C | Temporarily show true color / resume |
-| Control + Option + L | Toggle App Lock |
+| Control + Option + H | Open the Desk |
+| Control + Option + P | Toggle the display filter |
+| Control + Option + C | Temporarily show true color or resume |
+| Control + Option + L | Toggle Guided App Lock |
+
+Click the menu bar for quick display controls. Right-click it for workspaces and additional actions.
 
 ## Download and run
 
-Download `Paperwash-macOS.zip` from the [latest release](https://github.com/yangsy57272/Paperwash/releases/latest), unzip, and open `Paperwash.app`. You can move it to Applications. The universal binary targets macOS 11 or later and was tested on an Apple M3 Mac running macOS 26.5.2. The app is locally ad-hoc signed; a public download may require macOS's Open Anyway flow. No account or subscription is required.
+Download `Paperwash-macOS.zip` from the [latest release](https://github.com/yangsy57272/Paperwash/releases/latest), unzip, quit any previous Paperwash instance, and move `Paperwash.app` to Applications. Use the same Applications location for updates so there is one installed copy. Your existing preferences and Desk data stay available.
+
+The universal binary targets macOS 11 or later and was tested on an Apple M3 Mac running macOS 26.5.2. The app is locally ad-hoc signed; macOS may require approval in Privacy & Security to open a public download. Optional display controls and Accessibility availability vary by system. No account or subscription is required.
 
 ## Development
 
-Paperwash is built with native Objective-C, AppKit, Quartz and Core Graphics. The browser companion uses Manifest V3 and native messaging. It has no third-party build dependencies beyond the Apple command-line tools and Node.js for extension tests.
+Paperwash is built with native Objective-C, AppKit, Quartz, PDFKit and WebKit. The browser companion uses Manifest V3 and native messaging. Build dependencies are Apple command-line tools and Node.js for extension tests.
 
 ```sh
 ./build.sh
 ./test.sh
 ```
 
-The build creates `build/Paperwash.app` with an Apple silicon and Intel executable. Quit other copies of Paperwash before running the display smoke test:
+The build creates a universal `build/Paperwash.app`. With other copies of Paperwash quit, run the display and restriction integration tests:
 
 ```sh
 ./build/Paperwash.app/Contents/MacOS/Paperwash --self-test
-```
-
-The tests cover workspace selection, focus and break transitions, strict cooldown, allow/block rules, the independent daily-limit ledger, scheduled restriction expiry, temporary color, and browser rule generation. The display smoke test checks native filtering and restoration on the current display. The following additional integration tests briefly present the shield and launch a disposable test application to verify real activation notifications, keyboard focus, return, re-blocking and automatic expiry. Quit other copies of Paperwash before running them:
-
-```sh
 ./test-restrictions.sh
+./test-desk.sh
 ```
 
-To render the interface screenshots with fictional demonstration data:
+The tests cover native display restoration, workspace and focus rules, app and website allowances, scheduled restrictions, daily extensions, real activation shields, PDF and EPUB reading, notes, sketching, local persistence and the integrated browser gate. The integration tests briefly open test windows and use disposable fixture data.
+
+Render demonstration screenshots:
 
 ```sh
 ./build/Paperwash.app/Contents/MacOS/Paperwash --render-preview ./Screenshots
 ```
 
-## Implementation notes
+## Platform and privacy
 
-Paperwash stores workspaces and local usage summaries in its app preferences. Native display gamma tables and grayscale control provide the paper tones; the stationary texture is a click-through overlay. A restoration helper restores the captured display state on normal exit or an unexpected process termination. Gamma support varies by display, and grayscale uses a privately resolved macOS function. The secure Mac lock screen controls its own rendering; keeping native tones active is best-effort and the desktop grain overlay is suspended while locked. Paperwash enforces restricted foreground apps with an access shield and optional input suppression. It is a personal workflow tool running in the user session. Apple’s OS-level Screen Time or managed kiosk controls are the appropriate mechanisms for enforcing device-wide restrictions independently of Paperwash.
+Paperwash is a personal workflow app enforced within the signed-in macOS session. macOS Force Quit, secure system controls and owner recovery remain available. Use the built-in macOS Screen Time settings for OS-managed enforcement that continues independently of Paperwash. The lock screen's system rendering limits the paper effect to supported native tones.
 
-See [Apple's display transfer documentation](https://developer.apple.com/documentation/coregraphics/cgsetdisplaytransferbytable(_:_:_:_:_:)) and [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) for the underlying platform mechanisms.
+Workspace settings and optional activity summaries live in the app preferences. The Desk library, notes, drawings and browser policy live under `~/Library/Application Support/Paperwash`. The reading library contains locally imported copies of selected files. Optional rule protection uses the login Keychain. Browser website enforcement uses the foreground hostname and applies according to the available integrations.
+
+See [Apple's Screen Time guide](https://support.apple.com/guide/mac-help/mchl630bc02f/mac), [native browser messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) and [Chrome's declarative network request API](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest).
 
 ## License
 
-MIT. Paperwash is an independent project inspired by the idea of making a modern display feel more like paper.
+MIT. Paperwash is an independent project inspired by paper-like displays and intentional computing.

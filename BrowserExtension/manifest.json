@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Paperwash Focus",
-  "version": "0.6.0",
-  "description": "Keep Chrome focused using your active Paperwash workspace.",
+  "version": "0.8.0",
+  "description": "Website allowances, schedules and workspace focus rules in Paperwash.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2fF45jf5i4fe/6B4bvcEjehODL4lF7yIP/nKGgs8kBWV2tlARgyo/ZGdZjVIcxJ2sa62fbNxVs4ZcmT/fJGb/67o3zxOZWo1gZpLgBifQk2m2oCwImaa5vDbAJWFR6mya9z476mJQqExgZ1H5WqEAHBykfjkDIvBQsbdhY5wkJJBCjQaWGz3wu595Po3lGTNTDLkALBYLEisqdz93X+y0JRPFYmuiGx2TmaGuB2ozrYASdIdqxK1A3HzdEcwmUXF467SW6egRRUidUTkcLvJs8zKMGb6ygLVRr7iCe24FEPBZOydduuzLf6Jg4wbKWXd1eRlrbbEfeJUrMIMs4x6HwIDAQAB",
   "permissions": [
     "nativeMessaging",
