@@ -6,7 +6,8 @@ try {
 const matches = (hostname, domains) => Array.isArray(domains) && domains.some(d => hostname === d || hostname.endsWith('.' + d));
 async function refresh() {
   if (!original) return;
-  const state = await chrome.storage.local.get(['active', 'workspaceActive', 'mode', 'domains', 'blocked', 'grace']);
+  const state = await chrome.storage.local.get(['active', 'workspaceActive', 'mode', 'domains', 'blocked', 'grace', 'theme']);
+  document.documentElement.dataset.theme = state.theme || 'system';
   const host = original.hostname.toLowerCase();
   let restriction = null;
   if (!matches(host, state.grace)) {

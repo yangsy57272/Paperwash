@@ -32,6 +32,8 @@
     NSTextField *crumb=AddLabel(self.root,self.profile[@"name"],13,NSFontWeightSemibold,PWMute(),NSMakeRect(left,h-57,MIN(164,contentWidth*.23),23));crumb.lineBreakMode=NSLineBreakByTruncatingTail;
     PaperButton *edit=StyledButton(self.root,@"Workspace settings",@"slider.horizontal.3",PWButtonQuiet,self,@selector(editWorkspace:),NSMakeRect(left+MIN(170,contentWidth*.23),h-63,164,33),NO);edit.toolTip=@"Edit, duplicate or remove this workspace";
     self.commandButton=StyledButton(self.root,@"Find anything   ⌘K",@"magnifyingglass",PWButtonOutline,self,@selector(openCommandPalette:),NSMakeRect(right-commandWidth,h-64,commandWidth,33),NO);self.commandButton.leading=YES;
+    self.interfaceChoice=Choice(self.root,@[@"System",@"Light",@"Dark"],PWGetInterfaceMode(),self,@selector(interfaceChoiceChanged:),NSMakeRect(right-commandWidth-119,h-64,108,33));
+    self.interfaceChoice.toolTip=@"Studio and menu bar appearance";[self.interfaceChoice setAccessibilityLabel:@"Interface appearance"];
     NSArray *pageTitles=@[@"Appearance",@"Focus",@"Screen time",@"Automation",@"Activity",@"Your desk"];NSString *titleText=pageTitles[MAX(0,MIN(5,self.tab))];
     Editorial(self.root,titleText,43,PWInk(),NSMakeRect(left-1,h-122,contentWidth-285,58));
     self.paperButton=StyledButton(self.root,@"Enable paper",@"circle.lefthalf.filled",PWButtonRegular,self,@selector(togglePaper:),NSMakeRect(right-135,h-113,135,38),YES);
@@ -74,9 +76,9 @@
 }
 - (void)buildDesk:(NSView *)body {
     CGFloat w=NSWidth(body.bounds),h=NSHeight(body.bounds),heroH=232,heroY=h-heroH;
-    NSView *hero=Surface(body,NSMakeRect(0,heroY,w,heroH),PWRail(),17,nil);hero.layer.masksToBounds=YES;
+    NSView *hero=Surface(body,NSMakeRect(0,heroY,w,heroH),PWGray(.125),17,nil);hero.layer.masksToBounds=YES;
     CGFloat imageX=w*.51;PWPhotoView *photo=[[PWPhotoView alloc]initWithFrame:NSMakeRect(imageX,0,w-imageX,heroH)];photo.photo=PWArt();[hero addSubview:photo];
-    NSView *fade=[[NSView alloc]initWithFrame:NSMakeRect(imageX,0,MIN(98,w-imageX),heroH)];fade.wantsLayer=YES;CAGradientLayer *gradient=[CAGradientLayer layer];gradient.frame=fade.bounds;gradient.colors=@[(id)PWRail().CGColor,(id)[PWRail() colorWithAlphaComponent:0].CGColor];gradient.startPoint=CGPointMake(0,.5);gradient.endPoint=CGPointMake(1,.5);[fade.layer addSublayer:gradient];[hero addSubview:fade];
+    NSView *fade=[[NSView alloc]initWithFrame:NSMakeRect(imageX,0,MIN(98,w-imageX),heroH)];fade.wantsLayer=YES;CAGradientLayer *gradient=[CAGradientLayer layer];gradient.frame=fade.bounds;gradient.colors=@[(id)PWGray(.125).CGColor,(id)[PWGray(.125) colorWithAlphaComponent:0].CGColor];gradient.startPoint=CGPointMake(0,.5);gradient.endPoint=CGPointMake(1,.5);[fade.layer addSublayer:gradient];[hero addSubview:fade];
     AddLabel(hero,@"FOCUS SESSION",10,NSFontWeightSemibold,PWGray(.73),NSMakeRect(25,192,160,18));
     self.deskDate=AddLabel(hero,@"",11,NSFontWeightRegular,PWGray(.73),NSMakeRect(MAX(190,imageX-180),191,170,19));self.deskDate.alignment=NSTextAlignmentRight;
     self.clockLabel=AddLabel(hero,@"25:00",69,NSFontWeightLight,PWGray(.99),NSMakeRect(23,91,imageX-40,98));self.clockLabel.font=[NSFont monospacedDigitSystemFontOfSize:68 weight:NSFontWeightLight];
@@ -342,7 +344,7 @@
     [self showStudio:nil];
     if(!self.commandPanel){
         self.commandPanel=[[NSPanel alloc]initWithContentRect:NSMakeRect(0,0,548,390) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
-        self.commandPanel.title=@"Go to…";self.commandPanel.titleVisibility=NSWindowTitleHidden;self.commandPanel.titlebarAppearsTransparent=YES;self.commandPanel.releasedWhenClosed=NO;self.commandPanel.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];self.commandPanel.level=NSFloatingWindowLevel;self.commandPanel.hidesOnDeactivate=YES;self.commandPanel.delegate=self;
+        self.commandPanel.title=@"Go to…";self.commandPanel.titleVisibility=NSWindowTitleHidden;self.commandPanel.titlebarAppearsTransparent=YES;self.commandPanel.releasedWhenClosed=NO;self.commandPanel.level=NSFloatingWindowLevel;self.commandPanel.hidesOnDeactivate=YES;self.commandPanel.delegate=self;
         NSView *root=self.commandPanel.contentView;PWStyleSurface(root,PWCanvas(),0,nil);
         self.commandSearch=[[NSSearchField alloc]initWithFrame:NSMakeRect(20,330,508,36)];self.commandSearch.placeholderString=@"Find actions, workspaces, apps or documents";self.commandSearch.font=[NSFont systemFontOfSize:15];self.commandSearch.focusRingType=NSFocusRingTypeNone;self.commandSearch.wantsLayer=YES;self.commandSearch.layer.cornerRadius=8;self.commandSearch.layer.borderWidth=1;self.commandSearch.layer.borderColor=PWGray(.52).CGColor;self.commandSearch.sendsSearchStringImmediately=YES;self.commandSearch.target=self;self.commandSearch.action=@selector(commandSearchChanged:);self.commandSearch.delegate=self;[root addSubview:self.commandSearch];
         NSScrollView *scroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(16,44,516,274)];scroll.drawsBackground=NO;scroll.hasVerticalScroller=YES;scroll.scrollerStyle=NSScrollerStyleOverlay;self.commandTable=[[NSTableView alloc]initWithFrame:scroll.contentView.bounds];self.commandTable.headerView=nil;self.commandTable.rowHeight=43;self.commandTable.style=NSTableViewStylePlain;self.commandTable.backgroundColor=NSColor.clearColor;self.commandTable.dataSource=self;self.commandTable.delegate=self;self.commandTable.target=self;self.commandTable.doubleAction=@selector(executePaletteSelection:);NSTableColumn *column=[[NSTableColumn alloc]initWithIdentifier:@"command"];column.width=NSWidth(scroll.contentView.bounds)-10;[self.commandTable addTableColumn:column];self.commandTable.columnAutoresizingStyle=NSTableViewUniformColumnAutoresizingStyle;scroll.documentView=self.commandTable;[root addSubview:scroll];

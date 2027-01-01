@@ -3,14 +3,18 @@
 <p align="center">
   <a href="https://github.com/yangsy57272/Paperwash/releases/latest">Download for macOS</a> ·
   <a href="#the-desk">Desk</a> ·
+  <a href="#menu-bar">Menu bar</a> ·
   <a href="#screen-time">Screen Time</a> ·
   <a href="#browser-companion">Browser companion</a> ·
   <a href="#development">Development</a>
 </p>
 
-![The Paperwash Desk, with a quiet clock, application launcher, library, writer, browser and sketchbook](Screenshots/desk.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Screenshots/dark-desk.png">
+  <img src="Screenshots/desk.png" alt="The Paperwash Desk with a quiet clock, application launcher, library, writer, browser and sketchbook">
+</picture>
 
-Paperwash is a native macOS utility for reading, study and intentional work. Its Studio pairs an ink-dark navigation sidebar, editorial typography and an original monochrome paper photograph with a resizable workspace. The lightweight menu bar provides direct access to display modes; the Desk combines a live focus timer, app launcher, reading shortcuts and daily progress.
+Paperwash is a native macOS utility for reading, study and intentional work. Its resizable Studio pairs an ink-dark navigation sidebar, editorial typography and an original monochrome paper photograph with a choice of light or dark interface. The menu bar gives you instant access to workspaces, display modes, timed focus and Guided App Lock.
 
 ## The Desk
 
@@ -21,6 +25,31 @@ Paperwash is a native macOS utility for reading, study and intentional work. Its
 - Use an integrated quiet browser with grayscale webpages, suppressed CSS transitions and animations, user-initiated media playback, bookmarks and local HTML. Turn a text article into a reading-library document.
 
 All of these tools belong to the same Paperwash app. Imported documents and notes stay in the local Desk directory.
+
+## Interface appearance
+
+Choose **System**, **Light** or **Dark** at the top of the Studio or bottom of the menu panel. The choice is saved across launches. System follows macOS appearance changes automatically. The dark palette extends to the Studio, command palette, reading tools, Writer, sketchbook, quiet browser start page and restriction screens. PDFs retain their document colors, and exported sketches use light paper.
+
+<p><img src="Screenshots/desk.png" width="49%" alt="Paperwash light Studio"> <img src="Screenshots/dark-desk.png" width="49%" alt="Paperwash dark Studio"></p>
+
+Your preferred interface theme is independent of the system-wide display filter and the active workspace.
+
+## Menu bar
+
+<p align="center"><img src="Screenshots/quick.png" width="36%" alt="Light menu bar panel with six display modes, focus, and app lock"> <img src="Screenshots/dark-quick.png" width="36%" alt="Dark menu bar panel with workspace, display and focus controls"></p>
+
+Click the Paperwash icon or press **Control + Option + M** to open the panel anywhere. The Studio can stay closed.
+
+- Switch directly between any saved workspace and the six display modes.
+- Temporarily restore true color for 30 seconds, or expand **Fine tune** for the four filter sliders.
+- Choose a 15-, 25-, 45- or 60-minute focus preset, start a session, see its live progress, and end the session using the workspace's normal restrictions and cooldown.
+- Choose an app and duration, activate Guided App Lock, or request an unlock. Running and pinned apps are available directly in the picker.
+- See the remaining focus or lock time in the macOS menu bar while a session is active.
+- Switch the interface theme or open Studio for detailed settings.
+
+The menu panel and Studio use the same saved workspace, focus session and Screen Time rules. Protected changes keep their waiting period and authorization requirements.
+
+<p align="center"><img src="Screenshots/dark-quick-active.png" width="36%" alt="Expanded dark menu panel with filter sliders and an active focus countdown"></p>
 
 ## A display for reading
 
@@ -77,7 +106,7 @@ Paperwash's built-in browser applies website rules immediately. Chromium-based b
 3. Enable Developer mode, choose **Load unpacked**, and select the revealed `BrowserExtension` folder inside Paperwash.app.
 4. Save workspace domains or create a restriction in **Screen Time → Websites**. The browser toolbar indicator shows connection and rule status.
 
-The companion is intended for Chrome, Edge, Brave, Arc and Vivaldi. Safari and Firefox have best-effort address-bar detection when Accessibility is enabled. A browser's private-window rules depend on its extension permissions. Local HTML remains available. Reload the unpacked extension after a Paperwash update.
+The companion is intended for Chrome, Edge, Brave, Arc and Vivaldi. Safari and Firefox have best-effort address-bar detection when Accessibility is enabled. A browser's private-window rules depend on its extension permissions. Local HTML remains available. The companion's popup and restriction pages follow the Paperwash interface theme. Reload the unpacked extension after a Paperwash update.
 
 ## Automation and activity
 
@@ -92,11 +121,12 @@ Track daily and weekly focused time, completed work intervals, blocked app attem
 | Command + K | Find actions, workspaces, apps and documents |
 | Command + 1–6 | Switch Studio sections |
 | Control + Option + H | Open the Desk |
+| Control + Option + M | Open or close the menu bar controls |
 | Control + Option + P | Toggle the display filter |
 | Control + Option + C | Temporarily show true color or resume |
 | Control + Option + L | Toggle Guided App Lock |
 
-Click the menu bar for quick display controls. Right-click it for workspaces and additional actions. Resize the Studio or enter full screen for more workspace.
+Right-click the menu bar icon for a native action menu. Resize the Studio or enter full screen for more workspace.
 
 ## Download and run
 
@@ -121,7 +151,7 @@ The build creates a universal `build/Paperwash.app`. With other copies of Paperw
 ./test-desk.sh
 ```
 
-The tests cover native display restoration, workspace and focus rules, app and website allowances, scheduled restrictions, daily extensions, real activation shields, PDF and EPUB reading, notes, sketching, local persistence and the integrated browser gate. The integration tests briefly open test windows and use disposable fixture data.
+The tests cover native display restoration, interface palette changes, menu bar workspace and focus controls, workspace and focus rules, app and website allowances, scheduled restrictions, daily extensions, real activation shields, PDF and EPUB reading, notes, sketching, local persistence and the integrated browser gate. The integration tests briefly open test windows and use disposable fixture data.
 
 Render demonstration screenshots:
 

@@ -27,7 +27,7 @@ static NSTextField *ToolTitle(NSView *parent,NSString *title,CGFloat size,NSColo
 @end
 static NSWindow *ToolWindow(NSString *title,NSSize size){
     NSWindow *window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,size.width,size.height) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
-    window.title=title;window.titlebarAppearsTransparent=YES;window.backgroundColor=PWCanvas();window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];window.releasedWhenClosed=NO;window.minSize=NSMakeSize(610,420);[window center];return window;
+    window.title=title;window.titlebarAppearsTransparent=YES;window.backgroundColor=PWCanvas();window.releasedWhenClosed=NO;window.minSize=NSMakeSize(610,420);[window center];return window;
 }
 static void Present(NSWindow *window){[NSApp activateIgnoringOtherApps:YES];[window makeKeyAndOrderFront:nil];}
 static void Report(NSWindow *window,NSString *title,NSString *detail){
@@ -78,14 +78,15 @@ NSArray<NSString *> *PWEPUBChapters(NSString *root,NSError **error){
 @property NSMutableArray<NSArray *> *strokes;
 @property NSMutableArray *current;
 @property(copy) void (^changed)(void);
+@property BOOL exporting;
 @end
 @implementation PWInkView
 - (BOOL)isFlipped{return YES;}
 - (void)drawRect:(NSRect)dirty{
-    [NSColor.whiteColor setFill];NSRectFill(self.bounds);
-    [[NSColor colorWithWhite:.94 alpha:1] setStroke];
+    [(self.exporting?NSColor.whiteColor:PWPanel()) setFill];NSRectFill(self.bounds);
+    [(self.exporting?PWGray(.94):PWPair(.94,.23)) setStroke];
     for(CGFloat y=30;y<NSHeight(self.bounds);y+=30){NSBezierPath *rule=[NSBezierPath bezierPath];[rule moveToPoint:NSMakePoint(0,y)];[rule lineToPoint:NSMakePoint(NSWidth(self.bounds),y)];[rule stroke];}
-    [Ink() setStroke];[Ink() setFill];
+    NSColor *strokeColor=self.exporting?PWGray(.115):Ink();[strokeColor setStroke];[strokeColor setFill];
     for(NSArray *stroke in self.strokes){NSBezierPath *path=[NSBezierPath bezierPath];path.lineWidth=2.1;path.lineCapStyle=NSLineCapStyleRound;path.lineJoinStyle=NSLineJoinStyleRound;NSUInteger i=0;
         for(NSArray *point in stroke){NSPoint p=NSMakePoint([point[0] doubleValue]*NSWidth(self.bounds),[point[1] doubleValue]*NSHeight(self.bounds));if(i++==0){[path moveToPoint:p];if(stroke.count==1)[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(p.x-1,p.y-1,2,2)] fill];}else[path lineToPoint:p];}[path stroke];
     }
@@ -208,7 +209,7 @@ NSArray<NSString *> *PWEPUBChapters(NSString *root,NSError **error){
 }
 - (NSScrollView *)textArea:(NSView *)root frame:(NSRect)frame editable:(BOOL)editable {
     NSScrollView *scroll=[[NSScrollView alloc]initWithFrame:frame];scroll.borderType=NSNoBorder;scroll.hasVerticalScroller=YES;scroll.scrollerStyle=NSScrollerStyleOverlay;scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
-    NSTextView *view=[[NSTextView alloc]initWithFrame:NSMakeRect(0,0,frame.size.width,frame.size.height)];view.richText=NO;view.editable=editable;view.selectable=YES;view.verticallyResizable=YES;view.horizontallyResizable=NO;view.autoresizingMask=NSViewWidthSizable;view.textContainer.widthTracksTextView=YES;view.textContainerInset=NSMakeSize(editable?34:48,28);view.font=PWEditorial(19);NSMutableParagraphStyle *paragraph=[NSMutableParagraphStyle new];paragraph.lineSpacing=4;view.defaultParagraphStyle=paragraph;view.textColor=Ink();view.backgroundColor=NSColor.whiteColor;scroll.documentView=view;[root addSubview:scroll];return scroll;
+    NSTextView *view=[[NSTextView alloc]initWithFrame:NSMakeRect(0,0,frame.size.width,frame.size.height)];view.richText=NO;view.editable=editable;view.selectable=YES;view.verticallyResizable=YES;view.horizontallyResizable=NO;view.autoresizingMask=NSViewWidthSizable;view.textContainer.widthTracksTextView=YES;view.textContainerInset=NSMakeSize(editable?34:48,28);view.font=PWEditorial(19);NSMutableParagraphStyle *paragraph=[NSMutableParagraphStyle new];paragraph.lineSpacing=4;view.defaultParagraphStyle=paragraph;view.textColor=Ink();view.insertionPointColor=Ink();view.backgroundColor=PWPanel();scroll.backgroundColor=PWPanel();scroll.documentView=view;[root addSubview:scroll];return scroll;
 }
 - (void)openReader:(NSDictionary *)record {
     if(![self available]||self.demo||!record[@"file"])return;
@@ -220,7 +221,7 @@ NSArray<NSString *> *PWEPUBChapters(NSString *root,NSError **error){
     self.readerPosition=Text(root,@"",13,NSFontWeightMedium,NSMakeRect(width-192,height-38,169,24));self.readerPosition.alignment=NSTextAlignmentRight;self.readerPosition.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;
     NSString *path=[self readingPath:record],*type=record[@"type"];NSError *error=nil;
     if([type isEqualToString:@"pdf"]){
-        self.pdf=[[PDFView alloc]initWithFrame:area];self.pdf.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;self.pdf.backgroundColor=PWGray(.88);self.pdf.autoScales=YES;self.pdf.displayMode=kPDFDisplaySinglePageContinuous;
+        self.pdf=[[PDFView alloc]initWithFrame:area];self.pdf.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;self.pdf.backgroundColor=PWPair(.88,.09);self.pdf.autoScales=YES;self.pdf.displayMode=kPDFDisplaySinglePageContinuous;
         self.pdf.document=[[PDFDocument alloc]initWithURL:[NSURL fileURLWithPath:path]];[root addSubview:self.pdf];
         if(!self.pdf.document.pageCount){self.loadingReader=NO;Present(self.readerWindow);Report(self.readerWindow,@"PDF unavailable",@"The file is damaged or locked.");return;}
         NSUInteger index=MIN(self.pdf.document.pageCount-1,[record[@"position"] unsignedIntegerValue]);[self.pdf goToPage:[self.pdf.document pageAtIndex:index]];[self restorePDFHighlights];
@@ -232,7 +233,7 @@ NSArray<NSString *> *PWEPUBChapters(NSString *root,NSError **error){
         }
         self.chapters=PWEPUBChapters(self.epubRoot,&error);if(!self.chapters.count){self.loadingReader=NO;Present(self.readerWindow);Report(self.readerWindow,@"EPUB unavailable",error.localizedDescription);return;}
         WKWebViewConfiguration *configuration=[WKWebViewConfiguration new];configuration.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
-        NSString *css=@"document.documentElement.style.filter='grayscale(1)'; const s=document.createElement('style');s.textContent='body{font-family:Baskerville,Georgia,serif!important;font-size:20px!important;line-height:1.7!important;max-width:730px!important;margin:36px auto!important;padding:0 22px!important;} img{max-width:100%!important;}';document.head.appendChild(s);";
+        NSString *css=@"document.documentElement.style.filter='grayscale(1)'; const s=document.createElement('style');s.textContent=':root{color-scheme:light dark;}body{font-family:Baskerville,Georgia,serif!important;font-size:20px!important;line-height:1.7!important;max-width:730px!important;margin:36px auto!important;padding:0 22px!important;} img{max-width:100%!important;} @media(prefers-color-scheme:dark){html,body{background-color:#242424!important;color:#e9e9e9!important}p,h1,h2,h3,h4,li,blockquote,span{color:inherit!important;background-color:transparent!important}a{color:#e9e9e9!important;text-decoration:underline}}';document.head.appendChild(s);";
         [configuration.userContentController addUserScript:[[WKUserScript alloc]initWithSource:css injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES]];
         self.epub=[[WKWebView alloc]initWithFrame:area configuration:configuration];self.epub.navigationDelegate=self;self.epub.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[root addSubview:self.epub];self.chapter=MIN(self.chapters.count-1,[record[@"position"] unsignedIntegerValue]);[self loadChapter];
     }else{
@@ -333,7 +334,13 @@ NSArray<NSString *> *PWEPUBChapters(NSString *root,NSError **error){
     NSAlert *alert=[NSAlert new];alert.messageText=@"Clear this page?";[alert addButtonWithTitle:@"Clear"];[alert addButtonWithTitle:@"Cancel"];[alert beginSheetModalForWindow:self.sketchWindow completionHandler:^(NSModalResponse response){if(response==NSAlertFirstButtonReturn){[self.sketch removeAllObjects];[self.inkView setNeedsDisplay:YES];[self save];}}];
 }
 - (void)exportSketch:(id)sender {
-    NSSavePanel *panel=[NSSavePanel savePanel];panel.allowedFileTypes=@[@"png"];panel.nameFieldStringValue=@"Paperwash sketch.png";[panel beginSheetModalForWindow:self.sketchWindow completionHandler:^(NSModalResponse response){if(response!=NSModalResponseOK)return;NSBitmapImageRep *rep=[self.inkView bitmapImageRepForCachingDisplayInRect:self.inkView.bounds];[self.inkView cacheDisplayInRect:self.inkView.bounds toBitmapImageRep:rep];NSError *error=nil;if(![[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToURL:panel.URL options:NSDataWritingAtomic error:&error])Report(self.sketchWindow,@"Export failed",error.localizedDescription);}];
+    NSSavePanel *panel=[NSSavePanel savePanel];panel.allowedFileTypes=@[@"png"];panel.nameFieldStringValue=@"Paperwash sketch.png";[panel beginSheetModalForWindow:self.sketchWindow completionHandler:^(NSModalResponse response){
+        if(response!=NSModalResponseOK)return;
+        self.inkView.exporting=YES;[self.inkView setNeedsDisplay:YES];
+        NSBitmapImageRep *rep=[self.inkView bitmapImageRepForCachingDisplayInRect:self.inkView.bounds];[self.inkView cacheDisplayInRect:self.inkView.bounds toBitmapImageRep:rep];
+        self.inkView.exporting=NO;[self.inkView setNeedsDisplay:YES];
+        NSError *error=nil;if(![[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToURL:panel.URL options:NSDataWritingAtomic error:&error])Report(self.sketchWindow,@"Export failed",error.localizedDescription);
+    }];
 }
 - (void)openBrowser {
     if(![self available])return;
@@ -348,7 +355,7 @@ NSArray<NSString *> *PWEPUBChapters(NSString *root,NSError **error){
         NSString *css=@"const style=document.createElement('style');style.textContent='*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important;} img,video,canvas,svg{filter:grayscale(1)!important;} html{filter:grayscale(1)!important;}';document.head.appendChild(style);for(const m of document.querySelectorAll('video,audio')){m.autoplay=false;}";[configuration.userContentController addUserScript:[[WKUserScript alloc]initWithSource:css injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:NO]];
         self.web=[[WKWebView alloc]initWithFrame:NSMakeRect(0,31,980,607) configuration:configuration];self.web.navigationDelegate=self;self.web.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[root addSubview:self.web];
         self.browserDetail=Text(root,@"Quiet browser  ·  Website limits apply",12,NSFontWeightMedium,NSMakeRect(17,6,890,22));self.browserDetail.textColor=Mute();self.browserDetail.autoresizingMask=NSViewWidthSizable;
-        [self.web loadHTMLString:@"<html><meta name='viewport' content='width=device-width, initial-scale=1'><style>*{box-sizing:border-box}body{margin:0;background:#f3f3f3;color:#202020;font:15px -apple-system,BlinkMacSystemFont,sans-serif;display:grid;place-items:center;min-height:95vh}main{width:min(530px,90%)}h1{font:400 58px Baskerville,Georgia,serif;margin:0 0 28px}form{display:flex;gap:9px}input{min-width:0;flex:1;border:1px solid #ddd;border-radius:10px;padding:16px;background:#fdfdfd;font:15px -apple-system,sans-serif;color:#222}button{border:0;background:#222;color:#fff;border-radius:10px;padding:0 22px;font-weight:600;cursor:pointer}p{color:#707070;margin-top:22px}</style><body><main><h1>Quiet browser</h1><form action='https://www.google.com/search' method='get'><input name='q' placeholder='Search the web' aria-label='Search the web'><button>Search</button></form><p>Website limits apply as you browse.</p></main></body></html>" baseURL:nil];
+        [self.web loadHTMLString:@"<html><meta name='viewport' content='width=device-width, initial-scale=1'><style>:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;background:#f3f3f3;color:#202020;font:15px -apple-system,BlinkMacSystemFont,sans-serif;display:grid;place-items:center;min-height:95vh}main{width:min(530px,90%)}h1{font:400 58px Baskerville,Georgia,serif;margin:0 0 28px}form{display:flex;gap:9px}input{min-width:0;flex:1;border:1px solid #ddd;border-radius:10px;padding:16px;background:#fdfdfd;font:15px -apple-system,sans-serif;color:#222}button{border:0;background:#222;color:#fff;border-radius:10px;padding:0 22px;font-weight:600;cursor:pointer}p{color:#707070;margin-top:22px}@media(prefers-color-scheme:dark){body{background:#1b1b1b;color:#ededed}input{background:#292929;color:#ededed;border-color:#414141}button{background:#ededed;color:#1b1b1b}p{color:#ababab}}</style><body><main><h1>Quiet browser</h1><form action='https://www.google.com/search' method='get'><input name='q' placeholder='Search the web' aria-label='Search the web'><button>Search</button></form><p>Website limits apply as you browse.</p></main></body></html>" baseURL:nil];
     }Present(self.browserWindow);[self.browserWindow makeFirstResponder:self.address];[self updateBrowserRestriction];
 }
 - (void)webGo:(id)sender {
@@ -370,7 +377,7 @@ NSArray<NSString *> *PWEPUBChapters(NSString *root,NSError **error){
 - (void)clearWebGate{[self.webGate removeFromSuperview];self.webGate=nil;self.blockedHost=nil;self.pendingURL=nil;}
 - (void)showWebGate:(NSString *)host restriction:(NSDictionary *)rule url:(NSURL *)url {
     [self clearWebGate];self.blockedHost=host;self.pendingURL=url;
-    NSView *root=self.browserWindow.contentView;self.webGate=[[NSView alloc]initWithFrame:self.web.frame];self.webGate.wantsLayer=YES;self.webGate.layer.backgroundColor=PWRail().CGColor;self.webGate.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+    NSView *root=self.browserWindow.contentView;self.webGate=[[NSView alloc]initWithFrame:self.web.frame];PWStyleSurface(self.webGate,PWRail(),0,nil);self.webGate.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
     NSView *card=[[NSView alloc]initWithFrame:NSMakeRect(MAX(10,(NSWidth(self.webGate.bounds)-470)/2),MAX(10,(NSHeight(self.webGate.bounds)-280)/2),470,280)];card.wantsLayer=YES;PWStyleSurface(card,PWPanel(),15,nil);card.autoresizingMask=NSViewMinXMargin|NSViewMaxXMargin|NSViewMinYMargin|NSViewMaxYMargin;[self.webGate addSubview:card];
     Text(card,@"PAPERWASH   /   WEBSITE LIMIT",11,NSFontWeightSemibold,NSMakeRect(26,235,418,22)).textColor=Mute();
     NSTextField *title=Text(card,host,30,NSFontWeightRegular,NSMakeRect(26,181,418,46));title.font=PWEditorial(34);title.lineBreakMode=NSLineBreakByTruncatingTail;
@@ -414,6 +421,17 @@ NSArray<NSString *> *PWEPUBChapters(NSString *root,NSError **error){
         if(![NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:&writeError]||![result[@"text"] writeToFile:[folder stringByAppendingPathComponent:name] atomically:YES encoding:NSUTF8StringEncoding error:&writeError]){Report(self.browserWindow,@"Could not save article",writeError.localizedDescription);return;}
         NSMutableDictionary *record=[@{@"id":identifier,@"title":result[@"title"],@"file":name,@"type":@"txt",@"position":@0,@"highlights":@[]} mutableCopy];[self.items insertObject:record atIndex:0];[self changed];[self openReader:record];
     }];
+}
+- (void)refreshTheme {
+    for(NSWindow *window in @[self.libraryWindow?:NSNull.null,self.readerWindow?:NSNull.null,self.writerWindow?:NSNull.null,self.sketchWindow?:NSNull.null,self.browserWindow?:NSNull.null])if([window isKindOfClass:NSWindow.class]){
+        window.backgroundColor=PWCanvas();PWRefreshTheme(window.contentView);
+    }
+    for(NSTextView *view in @[self.readerText?:NSNull.null,self.writerText?:NSNull.null])if([view isKindOfClass:NSTextView.class]){
+        view.backgroundColor=PWPanel();view.enclosingScrollView.backgroundColor=PWPanel();
+        view.textColor=Ink();view.insertionPointColor=Ink();
+    }
+    self.pdf.backgroundColor=PWPair(.88,.09);
+    self.epub.appearance=PWInterfaceAppearance();self.web.appearance=PWInterfaceAppearance();
 }
 - (void)hideTools{for(NSWindow *window in @[self.libraryWindow?:NSNull.null,self.readerWindow?:NSNull.null,self.writerWindow?:NSNull.null,self.sketchWindow?:NSNull.null,self.browserWindow?:NSNull.null])if([window isKindOfClass:NSWindow.class])[window orderOut:nil];[self save];}
 @end

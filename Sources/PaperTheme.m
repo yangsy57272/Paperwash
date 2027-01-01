@@ -1,19 +1,58 @@
 #import "PaperTheme.h"
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
 
 NSColor *PWGray(CGFloat value){return [NSColor colorWithSRGBRed:value green:value blue:value alpha:1];}
-NSColor *PWCanvas(void){return PWGray(.953);}
-NSColor *PWPanel(void){return PWGray(.993);}
-NSColor *PWInk(void){return PWGray(.115);}
-NSColor *PWMute(void){return PWGray(.40);}
-NSColor *PWLine(void){return PWGray(.875);}
-NSColor *PWSoft(void){return PWGray(.925);}
-NSColor *PWRail(void){return PWGray(.125);}
+static PWInterfaceMode interfaceMode=PWInterfaceSystem;
+static BOOL DarkAppearance(NSAppearance *appearance){
+    return [[appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqualToString:NSAppearanceNameDarkAqua];
+}
+void PWSetInterfaceMode(PWInterfaceMode mode){
+    interfaceMode=mode>=PWInterfaceSystem&&mode<=PWInterfaceDark?mode:PWInterfaceSystem;
+    NSApp.appearance=interfaceMode==PWInterfaceSystem?nil:[NSAppearance appearanceNamed:interfaceMode==PWInterfaceDark?NSAppearanceNameDarkAqua:NSAppearanceNameAqua];
+}
+PWInterfaceMode PWGetInterfaceMode(void){return interfaceMode;}
+NSAppearance *PWInterfaceAppearance(void){return NSApp.effectiveAppearance?:[NSAppearance appearanceNamed:NSAppearanceNameAqua];}
+BOOL PWIsDark(void){return DarkAppearance(PWInterfaceAppearance());}
+NSColor *PWPair(CGFloat light,CGFloat dark){
+    return [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance){
+        return PWGray(DarkAppearance(appearance)?dark:light);
+    }];
+}
+#define PW_COLOR(name,light,dark) NSColor *name(void){static NSColor *color;static dispatch_once_t once;dispatch_once(&once,^{color=PWPair(light,dark);});return color;}
+PW_COLOR(PWCanvas,.953,.105)
+PW_COLOR(PWPanel,.993,.158)
+PW_COLOR(PWInk,.115,.93)
+PW_COLOR(PWOnInk,.99,.105)
+PW_COLOR(PWMute,.40,.67)
+PW_COLOR(PWLine,.875,.255)
+PW_COLOR(PWSoft,.925,.205)
+PW_COLOR(PWRail,.125,.069)
+#undef PW_COLOR
 NSFont *PWEditorial(CGFloat size){return [NSFont fontWithName:@"Baskerville" size:size]?:[NSFont fontWithName:@"Georgia" size:size]?:[NSFont systemFontOfSize:size weight:NSFontWeightRegular];}
 NSFont *PWEditorialItalic(CGFloat size){return [NSFont fontWithName:@"Baskerville-Italic" size:size]?:PWEditorial(size);}
 NSImage *PWArt(void){static NSImage *image;static dispatch_once_t once;dispatch_once(&once,^{NSString *path=[NSBundle.mainBundle pathForResource:@"PaperStillLife" ofType:@"jpg"];if(path)image=[[NSImage alloc]initWithContentsOfFile:path];});return image;}
+static const char surfaceFillKey,surfaceBorderKey;
+static void RefreshSurface(NSView *view){
+    NSColor *fill=objc_getAssociatedObject(view,&surfaceFillKey);
+    NSColor *border=objc_getAssociatedObject(view,&surfaceBorderKey);
+    [PWInterfaceAppearance() performAsCurrentDrawingAppearance:^{
+        if(fill)view.layer.backgroundColor=fill.CGColor;
+        if(border)view.layer.borderColor=border.CGColor;
+    }];
+}
 void PWStyleSurface(NSView *view,NSColor *fill,CGFloat radius,NSColor *border){
-    view.wantsLayer=YES;view.layer.backgroundColor=fill.CGColor;view.layer.cornerRadius=radius;view.layer.borderColor=border.CGColor;view.layer.borderWidth=border?1:0;
+    view.wantsLayer=YES;view.layer.cornerRadius=radius;view.layer.borderWidth=border?1:0;
+    if(!fill)view.layer.backgroundColor=nil;
+    if(!border)view.layer.borderColor=nil;
+    objc_setAssociatedObject(view,&surfaceFillKey,fill,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view,&surfaceBorderKey,border,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    RefreshSurface(view);
+}
+void PWRefreshTheme(NSView *view){
+    if(!view)return;
+    RefreshSurface(view);[view setNeedsDisplay:YES];
+    for(NSView *child in view.subviews)PWRefreshTheme(child);
 }
 NSImage *PWSymbol(NSString *name,CGFloat size,NSColor *color){
     if(!name.length)return nil;
@@ -24,6 +63,7 @@ NSImage *PWSymbol(NSString *name,CGFloat size,NSColor *color){
         [symbol drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
         [color setFill];NSRectFillUsingOperation(rect,NSCompositingOperationSourceIn);return YES;
     }];
+    ink.cacheMode=NSImageCacheNever;
     return ink;
 }
 void PWDrawSymbol(NSString *name,NSRect rect,NSColor *color){
@@ -74,18 +114,18 @@ static void Round(NSRect rect,CGFloat radius,NSColor *color,NSColor *border){
     }
     if(self.style==PWButtonTile||self.style==PWButtonMode){
         BOOL tile=self.style==PWButtonTile;radius=tile?13:9;
-        background=selected?PWInk():(hover?PWGray(.94):PWPanel());border=selected?nil:PWLine();ink=selected?NSColor.whiteColor:PWInk();muted=selected?PWGray(.73):PWMute();
-        if(!self.enabled){background=PWSoft();ink=PWGray(.48);muted=PWGray(.55);}
+        background=selected?PWInk():(hover?PWSoft():PWPanel());border=selected?nil:PWLine();ink=selected?PWOnInk():PWInk();muted=selected?PWPair(.76,.32):PWMute();
+        if(!self.enabled){background=PWSoft();ink=PWMute();muted=PWMute();}
         Round(bounds,radius,background,border);
         if(tile){
             CGFloat iconY=self.isFlipped?10:h-41,arrowY=self.isFlipped?13:h-33,titleY=self.isFlipped?46:h-68,subtitleY=self.isFlipped?68:h-88;
-            Round(NSMakeRect(14,iconY,31,31),8,selected?PWGray(.24):PWSoft(),nil);
+            Round(NSMakeRect(14,iconY,31,31),8,selected?PWPair(.24,.80):PWSoft(),nil);
             PWDrawSymbol(self.symbol,NSMakeRect(17,iconY+3,25,25),ink);
             PWDrawSymbol(@"arrow.up.right",NSMakeRect(w-32,arrowY,20,20),muted);
             DrawText(self.title,NSMakeRect(14,titleY,w-27,22),[NSFont systemFontOfSize:15 weight:NSFontWeightSemibold],ink,NSTextAlignmentLeft);
             DrawText(self.subtitle,NSMakeRect(14,subtitleY,w-26,20),[NSFont systemFontOfSize:11 weight:NSFontWeightRegular],muted,NSTextAlignmentLeft);
         }else{
-            PWDrawSymbol(self.symbol,NSMakeRect(10,NSMidY(bounds)-12,24,24),selected?PWGray(.94):PWGray(.33));
+            PWDrawSymbol(self.symbol,NSMakeRect(10,NSMidY(bounds)-12,24,24),ink);
             DrawText(self.title,NSMakeRect(40,self.isFlipped?NSMidY(bounds)-21:NSMidY(bounds),w-47,21),[NSFont systemFontOfSize:13 weight:NSFontWeightSemibold],ink,NSTextAlignmentLeft);
             DrawText(self.subtitle,NSMakeRect(40,self.isFlipped?NSMidY(bounds):NSMidY(bounds)-21,w-47,19),[NSFont systemFontOfSize:10 weight:NSFontWeightRegular],muted,NSTextAlignmentLeft);
         }
@@ -98,13 +138,13 @@ static void Round(NSRect rect,CGFloat radius,NSColor *color,NSColor *border){
     }
     BOOL filled=self.primary||selected;
     switch(self.style){
-        case PWButtonLight: background=hover?PWGray(.89):PWGray(.98);ink=PWInk();break;
+        case PWButtonLight: background=hover?PWGray(.89):PWGray(.98);ink=PWGray(.115);break;
         case PWButtonDarkQuiet:background=hover?PWGray(.25):nil;ink=PWGray(.86);break;
-        case PWButtonQuiet: background=filled?PWInk():hover?PWSoft():nil;ink=filled?PWGray(.99):PWInk();break;
-        case PWButtonOutline:background=filled?PWInk():hover?PWSoft():PWPanel();border=filled?nil:PWLine();ink=filled?PWGray(.99):PWInk();break;
-        default:background=filled?(hover?PWGray(.23):PWInk()):(hover?PWGray(.88):PWSoft());ink=filled?PWGray(.99):PWInk();break;
+        case PWButtonQuiet: background=filled?PWInk():hover?PWSoft():nil;ink=filled?PWOnInk():PWInk();break;
+        case PWButtonOutline:background=filled?PWInk():hover?PWSoft():PWPanel();border=filled?nil:PWLine();ink=filled?PWOnInk():PWInk();break;
+        default:background=filled?(hover?PWPair(.23,.81):PWInk()):(hover?PWPair(.88,.26):PWSoft());ink=filled?PWOnInk():PWInk();break;
     }
-    if(!self.enabled){if(background)background=PWGray(.91);ink=PWGray(.52);}
+    if(!self.enabled){if(background)background=self.style==PWButtonLight?PWGray(.86):PWSoft();ink=self.style==PWButtonLight?PWGray(.49):self.style==PWButtonDarkQuiet?PWGray(.46):PWMute();}
     Round(bounds,radius,background,border);
     CGFloat icon= self.symbol.length?18:0;CGFloat spacing=icon?7:0;CGFloat right=self.arrow?22:0;
     if(self.leading){if(icon)PWDrawSymbol(self.symbol,NSMakeRect(12,NSMidY(bounds)-9,18,18),ink);

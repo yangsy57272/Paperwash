@@ -19,6 +19,7 @@ NSArray<NSString *> *PWEPUBChapters(NSString *root, NSError **error);
 - (void)openSketch;
 - (void)openBrowser;
 - (void)hideTools;
+- (void)refreshTheme;
 - (NSString *)activeBrowserHost;
 - (void)updateBrowserRestriction;
 - (void)save;

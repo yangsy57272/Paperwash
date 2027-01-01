@@ -12,8 +12,8 @@
 #import <LocalAuthentication/LocalAuthentication.h>
 #import <UserNotifications/UserNotifications.h>
 
-static NSColor *Ink(void) { return [NSColor colorWithSRGBRed:0.09 green:0.09 blue:0.09 alpha:1]; }
-static NSColor *Muted(void) { return [NSColor colorWithSRGBRed:0.42 green:0.42 blue:0.42 alpha:1]; }
+static NSColor *Ink(void) { return PWInk(); }
+static NSColor *Muted(void) { return PWMute(); }
 static CGFloat Clamp(CGFloat v) { return fmax(0, fmin(1, v)); }
 static NSColor *RGB(CGFloat r, CGFloat g, CGFloat b, CGFloat alpha) {
     return [NSColor colorWithSRGBRed:Clamp(r) green:Clamp(g) blue:Clamp(b) alpha:Clamp(alpha)];
@@ -385,13 +385,13 @@ static int RestoreWatchdog(NSString *snapshotPath) {
     CGFloat margin=MAX(12,MIN(w,h)*.045);NSRect page=NSInsetRect(self.bounds,margin,margin);CGFloat px=NSMinX(page),py=NSMinY(page),pw=NSWidth(page);
     [self fill:NSOffsetRect(page,1,-3) color:PWGray(.78) radius:4];[self fill:page color:PWGray(.992) radius:4];
     CGFloat inner=MAX(20,pw*.075),tx=px+inner,tw=pw-2*inner,top=NSMaxY(page);
-    [self sampleText:@"THE READING ROOM" rect:NSMakeRect(tx,top-40,tw,21) font:[NSFont systemFontOfSize:10 weight:NSFontWeightSemibold] color:PWMute()];[self fill:NSMakeRect(tx,top-43,tw,1) color:PWGray(.81) radius:0];
-    CGFloat headline=MIN(39,MAX(28,tw/9.7));[self sampleText:@"Room for thought." rect:NSMakeRect(tx,top-105,tw,55) font:PWEditorial(headline) color:PWInk()];
+    [self sampleText:@"THE READING ROOM" rect:NSMakeRect(tx,top-40,tw,21) font:[NSFont systemFontOfSize:10 weight:NSFontWeightSemibold] color:PWGray(.40)];[self fill:NSMakeRect(tx,top-43,tw,1) color:PWGray(.81) radius:0];
+    CGFloat headline=MIN(39,MAX(28,tw/9.7));[self sampleText:@"Room for thought." rect:NSMakeRect(tx,top-105,tw,55) font:PWEditorial(headline) color:PWGray(.115)];
     [self sampleText:@"A few quiet marks on a page, and a little space between them." rect:NSMakeRect(tx,top-156,tw,47) font:PWEditorial(17) color:PWGray(.26)];
     CGFloat baseline=MAX(py+30,top-185);[self fill:NSMakeRect(tx,baseline,tw,1) color:PWGray(.86) radius:0];
     if(baseline-py>64){
         CGFloat swatch=(tw-20)/5;NSArray *shades=@[@.10,@.30,@.50,@.72,@.91];for(NSUInteger i=0;i<5;i++)[self fill:NSMakeRect(tx+i*(swatch+5),baseline-40,swatch,25) color:PWGray([shades[i] doubleValue]) radius:3];
-        [self sampleText:@"Ink   /   midtones   /   white point" rect:NSMakeRect(tx,baseline-60,tw,16) font:[NSFont systemFontOfSize:10 weight:NSFontWeightRegular] color:PWMute()];
+        [self sampleText:@"Ink   /   midtones   /   white point" rect:NSMakeRect(tx,baseline-60,tw,16) font:[NSFont systemFontOfSize:10 weight:NSFontWeightRegular] color:PWGray(.40)];
     }
     if(self.enabled&&self.settings.grain>0){CGContextRef context=NSGraphicsContext.currentContext.CGContext;CGContextSetAlpha(context,self.settings.grain*.11);CGContextDrawTiledImage(context,CGRectMake(0,0,128,128),GrainTile());}
     [NSGraphicsContext restoreGraphicsState];[PWGray(.80) setStroke];clip.lineWidth=.7;[clip stroke];
@@ -440,7 +440,14 @@ static NSInteger const TabDisplay=0,TabFocus=1,TabScreenTime=2,TabAutomation=3,T
 @property NSArray<PaperButton *> *toneButtons,*quickToneButtons;
 @property NSArray<NSSlider *> *quickSliders;
 @property NSArray<NSTextField *> *quickValues;
-@property NSTextField *quickStatus;
+@property NSTextField *quickStatus,*quickDisplayStatus,*quickFocusClock,*quickFocusNote,*quickLockStatus;
+@property PaperButton *quickPauseButton,*quickFocusButton,*quickLockButton;
+@property NSPopUpButton *quickWorkspaceChoice,*quickAppChoice,*quickLockDurationChoice,*interfaceChoice;
+@property NSArray<PaperButton *> *quickFocusPresets,*quickThemeButtons;
+@property PWProgressView *quickFocusProgress;
+@property BOOL quickFineTune,interfaceDark,updatingQuickUI;
+@property NSArray *quickWorkspaceIDs;
+@property EventHotKeyRef quickKey;
 @property NSString *tonePeriod;
 @property BOOL autoColorPaused,highBacklight,highOnBattery,noDither,crispText;
 @property BOOL demoMode;
@@ -519,23 +526,27 @@ static NSInteger const TabDisplay=0,TabFocus=1,TabScreenTime=2,TabAutomation=3,T
 - (void)openDesk:(id)sender;
 - (void)temporaryColor:(id)sender;
 - (void)toggleAppLock:(id)sender;
+- (void)openQuickControls:(id)sender;
 @end
 static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *context){
     EventHotKeyID identifier={0};GetEventParameter(event,kEventParamDirectObject,typeEventHotKeyID,NULL,sizeof(identifier),NULL,&identifier);
     AppDelegate *delegate=(__bridge AppDelegate *)context;
-    dispatch_async(dispatch_get_main_queue(),^{if(identifier.id==1)[delegate togglePaper:nil];else if(identifier.id==2)[delegate toggleAppLock:nil];else if(identifier.id==3)[delegate temporaryColor:nil];else if(identifier.id==4)[delegate openDesk:nil];});return noErr;
+    dispatch_async(dispatch_get_main_queue(),^{if(identifier.id==1)[delegate togglePaper:nil];else if(identifier.id==2)[delegate toggleAppLock:nil];else if(identifier.id==3)[delegate temporaryColor:nil];else if(identifier.id==4)[delegate openDesk:nil];else if(identifier.id==5)[delegate openQuickControls:nil];});return noErr;
 }
 @implementation AppDelegate
 - (NSMutableDictionary *)profile{return self.data.selected;}
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     NSArray *arguments=NSProcessInfo.processInfo.arguments;
     self.demoMode=[arguments containsObject:@"--render-preview"]||[arguments containsObject:@"--restriction-self-test"]||[arguments containsObject:@"--self-test"]||[arguments containsObject:@"--shield-self-test"];
+    NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+    PWSetInterfaceMode(self.demoMode?PWInterfaceLight:[defaults integerForKey:@"interfaceMode"]);
+    self.interfaceDark=PWIsDark();
+    self.quickFineTune=[defaults boolForKey:@"quickFineTune"];
     self.data=[WorkspaceData new];[self.data load];self.ruleProtection=[PWRuleProtection new];
     if(!self.demoMode){[self.ruleProtection load];if(self.ruleProtection.enabled)[self.data restoreProtectedRules:self.ruleProtection.rules];}
     self.settings=[PaperSettings new];
     if(!self.demoMode)UNUserNotificationCenter.currentNotificationCenter.delegate=self;
     self.paper=[[PaperController alloc]initWithSettings:self.settings];self.tab=TabDesk;self.desk=[[PWDeskTools alloc]initWithDemo:self.demoMode];
-    NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
     self.highBacklight=[defaults boolForKey:@"highBacklight"];self.highOnBattery=[defaults boolForKey:@"highOnBattery"];self.noDither=[defaults boolForKey:@"noDither"];self.crispText=[defaults boolForKey:@"crispText"];
     self.keepLocked=[defaults objectForKey:@"keepPaperLocked"]?[defaults boolForKey:@"keepPaperLocked"]:YES;
     self.resumeOnLaunch=[defaults boolForKey:@"resumeWorkspace"];
@@ -559,11 +570,11 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     NSRect available=NSScreen.mainScreen.visibleFrame;CGFloat width=MIN(1240,MAX(1020,NSWidth(available)-40)),height=MIN(790,MAX(630,NSHeight(available)-44));
     if(self.demoMode){width=1240;height=790;}
     self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,width,height) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable|NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
-    self.window.title=@"Paperwash";self.window.titleVisibility=NSWindowTitleHidden;self.window.titlebarAppearsTransparent=YES;self.window.backgroundColor=PWCanvas();self.window.contentMinSize=NSMakeSize(1000,620);self.window.releasedWhenClosed=NO;self.window.delegate=self;self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];self.window.collectionBehavior=NSWindowCollectionBehaviorFullScreenPrimary|NSWindowCollectionBehaviorMoveToActiveSpace;[self.window center];
+    self.window.title=@"Paperwash";self.window.titleVisibility=NSWindowTitleHidden;self.window.titlebarAppearsTransparent=YES;self.window.backgroundColor=PWCanvas();self.window.contentMinSize=NSMakeSize(1000,620);self.window.releasedWhenClosed=NO;self.window.delegate=self;self.window.collectionBehavior=NSWindowCollectionBehaviorFullScreenPrimary|NSWindowCollectionBehaviorMoveToActiveSpace;[self.window center];
     [self applyAppearance];[self buildStudio];
     EventTypeSpec spec={kEventClassKeyboard,kEventHotKeyPressed};
     if(InstallApplicationEventHandler(StudioHotkey,1,&spec,(__bridge void *)self,&_hotkeyHandler)==noErr){
-        EventHotKeyID a={'PWsh',1},b={'PWsh',2},c={'PWsh',3},d={'PWsh',4};RegisterEventHotKey(kVK_ANSI_P,controlKey|optionKey,a,GetApplicationEventTarget(),0,&_paperKey);RegisterEventHotKey(kVK_ANSI_L,controlKey|optionKey,b,GetApplicationEventTarget(),0,&_lockKey);RegisterEventHotKey(kVK_ANSI_C,controlKey|optionKey,c,GetApplicationEventTarget(),0,&_colorKey);RegisterEventHotKey(kVK_ANSI_H,controlKey|optionKey,d,GetApplicationEventTarget(),0,&_deskKey);
+        EventHotKeyID a={'PWsh',1},b={'PWsh',2},c={'PWsh',3},d={'PWsh',4},e={'PWsh',5};RegisterEventHotKey(kVK_ANSI_P,controlKey|optionKey,a,GetApplicationEventTarget(),0,&_paperKey);RegisterEventHotKey(kVK_ANSI_L,controlKey|optionKey,b,GetApplicationEventTarget(),0,&_lockKey);RegisterEventHotKey(kVK_ANSI_C,controlKey|optionKey,c,GetApplicationEventTarget(),0,&_colorKey);RegisterEventHotKey(kVK_ANSI_H,controlKey|optionKey,d,GetApplicationEventTarget(),0,&_deskKey);RegisterEventHotKey(kVK_ANSI_M,controlKey|optionKey,e,GetApplicationEventTarget(),0,&_quickKey);
     }
     NSNotificationCenter *workspace=NSWorkspace.sharedWorkspace.notificationCenter;
     [workspace addObserver:self selector:@selector(applicationActivated:) name:NSWorkspaceDidActivateApplicationNotification object:nil];
@@ -587,6 +598,17 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     if(![NSProcessInfo.processInfo.arguments containsObject:@"--quiet"])dispatch_async(dispatch_get_main_queue(),^{[self showStudio:nil];});
     [self evaluateSchedule];[self evaluateToneSchedule];
 }
+- (void)writePreviewOfView:(NSView *)view directory:(NSString *)directory name:(NSString *)name {
+    view.appearance=PWInterfaceAppearance();
+    [PWInterfaceAppearance() performAsCurrentDrawingAppearance:^{
+        PWRefreshTheme(view);
+    }];
+    [view layoutSubtreeIfNeeded];[view displayIfNeeded];
+    NSBitmapImageRep *rep=[view bitmapImageRepForCachingDisplayInRect:view.bounds];
+    [PWInterfaceAppearance() performAsCurrentDrawingAppearance:^{[view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];}];
+    NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    [png writeToFile:[directory stringByAppendingPathComponent:[name stringByAppendingString:@".png"]] atomically:YES];
+}
 - (void)renderPreview:(NSString *)directory {
     [self.timer invalidate];self.paperRequested=NO;[self.paper setActive:NO];
     self.data.workspaces=[@[PWWorkspace(@"Study",@"book.closed",0,YES),PWWorkspace(@"Writing",@"pencil.line",1,YES),PWWorkspace(@"Coding",@"terminal",0,YES),PWWorkspace(@"Night",@"moon",2,YES),PWWorkspace(@"Creative",@"sparkle",0,NO)] mutableCopy];self.data.selectedID=self.data.workspaces.firstObject[@"id"];self.data.activity=[NSMutableDictionary dictionary];self.data.limits=[NSMutableArray array];self.data.siteLimits=[NSMutableArray array];self.data.windDown=[NSMutableDictionary dictionary];self.data.graceLedger=[NSMutableDictionary dictionary];self.data.graceExpiry=[NSMutableDictionary dictionary];self.lockedApp=nil;self.resumeOnLaunch=NO;self.keepLocked=YES;self.protectLimits=YES;self.enhancedRequested=NO;self.guidedMinutes=25;self.data.dailyGoal=120;self.data.weeklyGoal=600;self.data.tracking=YES;
@@ -595,16 +617,30 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     [[NSFileManager defaultManager] createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
     self.data.limits=[@[[ @{@"id":@"example.social",@"name":@"Social",@"minutes":@20,@"enabled":@YES,@"scheduleEnabled":@NO,@"temporaryUntil":@0} mutableCopy],[@{@"id":@"example.video",@"name":@"Video",@"minutes":@45,@"enabled":@YES,@"scheduleEnabled":@YES,@"blockedStart":@"22:00",@"blockedEnd":@"07:00"} mutableCopy]] mutableCopy];self.data.limitUsage=[@{PWDateKey(NSDate.date):@{@"example.social":@1200,@"example.video":@720}} mutableCopy];
     NSArray *names=@[@"appearance",@"focus",@"screen-time",@"automation",@"insights",@"desk"];
-    for(NSInteger i=0;i<6;i++){
-        self.tab=i;[self buildStudio];[self.root layoutSubtreeIfNeeded];[self.root displayIfNeeded];
-        NSBitmapImageRep *rep=[self.root bitmapImageRepForCachingDisplayInRect:self.root.bounds];[self.root cacheDisplayInRect:self.root.bounds toBitmapImageRep:rep];
-        NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];[png writeToFile:[directory stringByAppendingPathComponent:[names[i] stringByAppendingString:@".png"]] atomically:YES];
+    self.data.siteLimits=[@[[ @{ @"domain":@"example.org",@"minutes":@25,@"enabled":@YES} mutableCopy],[@{@"domain":@"video.example",@"alwaysBlocked":@YES,@"enabled":@YES} mutableCopy]] mutableCopy];
+    self.data.siteUsage=[@{PWDateKey(NSDate.date):@{@"example.org":@1500}} mutableCopy];
+    for(PWInterfaceMode theme=PWInterfaceLight;theme<=PWInterfaceDark;theme++){
+        PWSetInterfaceMode(theme);[self refreshInterfaceTheme];
+        NSString *prefix=theme==PWInterfaceDark?@"dark-":@"";
+        self.showSiteLimits=NO;
+        for(NSInteger i=0;i<6;i++){
+            self.tab=i;[self buildStudio];
+            [self writePreviewOfView:self.root directory:directory name:[prefix stringByAppendingString:names[i]]];
+        }
+        self.showSiteLimits=YES;self.tab=TabScreenTime;[self buildStudio];
+        [self writePreviewOfView:self.root directory:directory name:[prefix stringByAppendingString:@"websites"]];
+        self.paperRequested=YES;self.quickFineTune=NO;self.lockedApp=@{@"id":@"com.google.Chrome",@"name":@"Google Chrome",@"path":@"/Applications/Google Chrome.app"};
+        [self writePreviewOfView:[self buildQuickControls] directory:directory name:[prefix stringByAppendingString:@"quick"]];
+        if(theme==PWInterfaceDark){
+            self.focusPhase=1;self.focusEnd=[NSDate dateWithTimeIntervalSinceNow:18*60+42];self.quickFineTune=YES;
+            [self writePreviewOfView:[self buildQuickControls] directory:directory name:@"dark-quick-active"];
+            self.focusPhase=0;self.focusEnd=nil;
+        }
+        self.paperRequested=NO;self.lockedApp=nil;
+        [self.shield showApp:@"Example app" reason:@"Daily limit reached" until:[NSDate dateWithTimeIntervalSinceNow:90*60] returnTitle:@"Return to your workspace"];
+        [self writePreviewOfView:self.shield.windows.firstObject.contentView directory:directory name:[prefix stringByAppendingString:@"shield"]];
+        [self.shield dismiss];
     }
-    self.showSiteLimits=YES;self.tab=TabScreenTime;
-    self.data.siteLimits=[@[[ @{@"domain":@"example.org",@"minutes":@25,@"enabled":@YES} mutableCopy],[@{@"domain":@"video.example",@"alwaysBlocked":@YES,@"enabled":@YES} mutableCopy]] mutableCopy];
-    self.data.siteUsage=[@{PWDateKey(NSDate.date):@{@"example.org":@1500}} mutableCopy];[self buildStudio];[self.root layoutSubtreeIfNeeded];[self.root displayIfNeeded];NSBitmapImageRep *webRep=[self.root bitmapImageRepForCachingDisplayInRect:self.root.bounds];[self.root cacheDisplayInRect:self.root.bounds toBitmapImageRep:webRep];[[webRep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[directory stringByAppendingPathComponent:@"websites.png"] atomically:YES];
-    [self.shield showApp:@"Example app" reason:@"Daily limit reached" until:[NSDate dateWithTimeIntervalSinceNow:90*60] returnTitle:@"Return to your workspace"];
-    NSView *shieldView=self.shield.windows.firstObject.contentView;[shieldView layoutSubtreeIfNeeded];[shieldView displayIfNeeded];NSBitmapImageRep *shieldRep=[shieldView bitmapImageRepForCachingDisplayInRect:shieldView.bounds];[shieldView cacheDisplayInRect:shieldView.bounds toBitmapImageRep:shieldRep];[[shieldRep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[directory stringByAppendingPathComponent:@"shield.png"] atomically:YES];[self.shield dismiss];
     exit(0);
 }
 - (void)runRestrictionSelfTest:(NSString *)path {
@@ -650,12 +686,31 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     NSLog(@"Paperwash self-test: %@",valid?@"PASS — display restoration, workspace rules, domain parser, schedule validation":@"FAIL");exit(valid?0:1);
 }
 - (void)showStudio:(id)sender {[self.quickPopover close];[NSApp activateIgnoringOtherApps:YES];[self.window makeKeyAndOrderFront:nil];[self updateLiveUI];}
+- (void)refreshInterfaceTheme {
+    self.interfaceDark=PWIsDark();
+    self.window.backgroundColor=PWCanvas();
+    self.commandPanel.backgroundColor=PWCanvas();
+    self.quickPopover.appearance=PWInterfaceAppearance();
+    for(NSWindow *window in NSApp.windows)PWRefreshTheme(window.contentView);
+    [self.desk refreshTheme];
+    PWRefreshTheme(self.quickPopover.contentViewController.view);
+    [self.interfaceChoice selectItemAtIndex:PWGetInterfaceMode()];
+    [self refreshQuickMenu];
+    [self publishWebsitePolicy];
+}
+- (void)chooseInterfaceMode:(PWInterfaceMode)mode {
+    PWSetInterfaceMode(mode);
+    if(!self.demoMode)[NSUserDefaults.standardUserDefaults setInteger:PWGetInterfaceMode() forKey:@"interfaceMode"];
+    [self refreshInterfaceTheme];
+}
+- (void)interfaceChoiceChanged:(NSPopUpButton *)sender {[self chooseInterfaceMode:sender.indexOfSelectedItem];}
+- (void)interfaceButtonChanged:(id)sender {[self chooseInterfaceMode:[sender tag]];}
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {[self showStudio:nil];return YES;}
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     [menu removeAllItems];NSMenuItem *open=[[NSMenuItem alloc]initWithTitle:@"Open Paperwash" action:@selector(showStudio:) keyEquivalent:@""];open.target=self;[menu addItem:open];NSMenuItem *desk=[[NSMenuItem alloc]initWithTitle:@"Open Desk" action:@selector(openDesk:) keyEquivalent:@""];desk.target=self;[menu addItem:desk];[menu addItem:NSMenuItem.separatorItem];
     for(NSMutableDictionary *profile in self.data.workspaces){NSMenuItem *item=[[NSMenuItem alloc]initWithTitle:profile[@"name"] action:@selector(selectWorkspace:) keyEquivalent:@""];item.target=self;item.representedObject=profile[@"id"];item.state=[profile[@"id"] isEqualToString:self.data.selectedID]?NSControlStateValueOn:NSControlStateValueOff;item.enabled=YES;[menu addItem:item];}
     [menu addItem:NSMenuItem.separatorItem];
-    for(NSArray *action in @[@[self.paperRequested?@"Turn paper mode off":@"Turn paper mode on",NSStringFromSelector(@selector(togglePaper:))],@[self.pauseUntil?@"Resume paper appearance":@"Show true color for 30 seconds",NSStringFromSelector(@selector(temporaryColor:))],@[self.focusPhase?@"End focus session":@"Start focus session",NSStringFromSelector(@selector(toggleFocus:))],@[self.appLockActive?@"Unlock apps":@"Lock to selected app",NSStringFromSelector(@selector(toggleAppLock:))],@[@"Screen Time",NSStringFromSelector(@selector(openScreenTime:))],@[@"Quit Paperwash",NSStringFromSelector(@selector(quit:))]]){
+    for(NSArray *action in @[@[self.paperRequested?@"Turn paper mode off":@"Turn paper mode on",NSStringFromSelector(@selector(togglePaper:))],@[self.pauseUntil?@"Resume paper appearance":@"Show true color for 30 seconds",NSStringFromSelector(@selector(temporaryColor:))],@[self.focusPhase?@"End focus session":@"Start focus session",NSStringFromSelector(@selector(quickFocusPressed:))],@[self.appLockActive?@"Unlock apps":@"Lock to selected app",NSStringFromSelector(@selector(toggleAppLock:))],@[@"Screen Time",NSStringFromSelector(@selector(openScreenTime:))],@[@"Quit Paperwash",NSStringFromSelector(@selector(quit:))]]){
         NSMenuItem *item=[[NSMenuItem alloc]initWithTitle:action[0] action:NSSelectorFromString(action[1]) keyEquivalent:@""];item.target=self;[menu addItem:item];
     }
 }
@@ -819,38 +874,10 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
         if(PWLoginItemAvailable()&&login!=PWLoginItemEnabled()){NSError *error=nil;if(!PWSetLoginItem(login,&error))[self showNotice:@"Login item" detail:error.localizedDescription?:@"Manage Paperwash in macOS Login Items."];}
     }];
 }
-- (void)showQuickMenu:(id)sender {
-    if(NSApp.currentEvent.type==NSEventTypeRightMouseUp){[self.quickPopover close];[self menuNeedsUpdate:self.menu];[self.menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,NSHeight(self.status.button.bounds)) inView:self.status.button];return;}
-    if(self.quickPopover.shown){[self.quickPopover close];return;}
-    CGFloat width=350,height=464;NSView *view=[[NSView alloc]initWithFrame:NSMakeRect(0,0,width,height)];PWStyleSurface(view,PWCanvas(),0,nil);
-    NSView *header=Surface(view,NSMakeRect(14,height-89,width-28,75),PWRail(),12,nil);header.layer.masksToBounds=YES;
-    PWPhotoView *photo=[[PWPhotoView alloc]initWithFrame:NSMakeRect(width-155,0,127,75)];[header addSubview:photo];
-    Editorial(header,@"paperwash.",27,PWGray(.98),NSMakeRect(15,32,205,36));
-    self.quickStatus=AddLabel(header,@"",11,NSFontWeightMedium,PWGray(.76),NSMakeRect(16,11,182,19));self.quickStatus.lineBreakMode=NSLineBreakByTruncatingTail;
-    SmallLabel(view,@"Display modes",NSMakeRect(16,height-118,310,18));
-    NSMutableArray *buttons=[NSMutableArray array],*sliders=[NSMutableArray array],*values=[NSMutableArray array];NSArray *names=PWToneNames();
-    for(NSInteger i=0;i<6;i++){PaperButton *button=StyledButton(view,names[i],nil,PWButtonOutline,self,@selector(toneButtonChanged:),NSMakeRect(16+i%3*108,height-155-i/3*39,102,34),NO);button.tag=i;[buttons addObject:button];}self.quickToneButtons=buttons;
-    RuleLine(view,NSMakeRect(16,height-209,width-32,1));
-    NSArray *labels=@[@"Warmth",@"Matte",@"Grain",@"Dimming"];
-    for(NSInteger i=0;i<4;i++){
-        CGFloat y=height-240-i*35;AddLabel(view,labels[i],12,NSFontWeightMedium,PWInk(),NSMakeRect(16,y,68,21));NSSlider *slider=[[NSSlider alloc]initWithFrame:NSMakeRect(88,y,198,22)];slider.cell=[MonoSliderCell new];slider.minValue=0;slider.maxValue=1;slider.continuous=YES;slider.tag=i+1;slider.target=self;slider.action=@selector(quickSliderChanged:);[slider setAccessibilityLabel:labels[i]];[view addSubview:slider];[sliders addObject:slider];NSTextField *value=SmallLabel(view,@"",NSMakeRect(293,y,41,21));value.alignment=NSTextAlignmentRight;[values addObject:value];
-    }
-    self.quickSliders=sliders;self.quickValues=values;RuleLine(view,NSMakeRect(16,104,width-32,1));
-    StyledButton(view,@"Open Desk",@"square.grid.2x2",PWButtonRegular,self,@selector(openDesk:),NSMakeRect(16,61,156,34),YES);
-    StyledButton(view,@"Appearance",@"slider.horizontal.3",PWButtonOutline,self,@selector(openAppearance:),NSMakeRect(178,61,156,34),NO);
-    StyledButton(view,@"30s color",@"sun.max",PWButtonQuiet,self,@selector(temporaryColor:),NSMakeRect(16,18,156,32),NO);
-    StyledButton(view,@"Back to desktop",@"rectangle.portrait.and.arrow.right",PWButtonQuiet,self,@selector(hideStudio:),NSMakeRect(178,18,156,32),NO);
-    NSViewController *controller=[NSViewController new];controller.view=view;self.quickPopover=[NSPopover new];self.quickPopover.contentViewController=controller;self.quickPopover.contentSize=view.frame.size;self.quickPopover.behavior=NSPopoverBehaviorTransient;self.quickPopover.appearance=[NSAppearance appearanceNamed:NSAppearanceNameAqua];[self refreshQuickMenu];[self.quickPopover showRelativeToRect:self.status.button.bounds ofView:self.status.button preferredEdge:NSRectEdgeMinY];
-}
+#import "QuickControls.h"
 - (void)hideStudio:(id)sender {[self.quickPopover close];[self.window orderOut:nil];[self.desk hideTools];[NSApp hide:nil];}
 - (void)openAppearance:(id)sender {self.tab=TabDisplay;[self buildStudio];[self showStudio:nil];}
-- (void)refreshQuickMenu {
-    if(!self.quickStatus)return;NSString *mode=self.paperRequested?self.profile[@"toneMode"]:@"color";self.quickStatus.stringValue=[NSString stringWithFormat:@"%@  ·  %@",self.profile[@"name"],PWToneName(mode)];
-    for(PaperButton *b in self.quickToneButtons){b.state=[PWToneIDs()[b.tag] isEqualToString:mode];[b setNeedsDisplay:YES];}
-    PaperSettings *s=[PaperSettings new];[s loadDictionary:self.profile[@"appearance"]];NSArray *v=@[@(s.warmth),@(s.matte),@(s.grain),@(s.dim)];
-    for(NSUInteger i=0;i<self.quickSliders.count;i++){self.quickSliders[i].doubleValue=[v[i] doubleValue];self.quickValues[i].stringValue=[NSString stringWithFormat:@"%.0f%%",[v[i] doubleValue]*100];}
-}
-- (void)quickSliderChanged:(NSSlider *)slider {if(!self.paperRequested){self.paperRequested=YES;self.profile[@"paperEnabled"]=@YES;if([self.profile[@"toneMode"] isEqualToString:@"color"])self.profile[@"toneMode"]=@"paper";self.pauseUntil=nil;}NSString *monitor=self.monitorKey;self.monitorKey=nil;[self sliderChanged:slider];self.monitorKey=monitor;[self updateAppearanceControls];}
+- (void)quickSliderChanged:(NSSlider *)slider {self.workspaceEngaged=YES;if(!self.paperRequested){self.paperRequested=YES;self.profile[@"paperEnabled"]=@YES;if([self.profile[@"toneMode"] isEqualToString:@"color"])self.profile[@"toneMode"]=@"paper";self.pauseUntil=nil;}NSString *monitor=self.monitorKey;self.monitorKey=nil;[self sliderChanged:slider];self.monitorKey=monitor;[self updateAppearanceControls];}
 - (void)focusTimingChanged:(id)sender {if(self.focusPhase||!self.focusMinutesField)return;NSInteger focus=self.focusMinutesField.integerValue,rest=self.breakMinutesField.integerValue,cooldown=self.cooldownField.integerValue;if(focus>=1&&focus<=240&&rest>=0&&rest<=60&&cooldown>=5&&cooldown<=300){self.profile[@"focusMinutes"]=@(focus);self.profile[@"breakMinutes"]=@(rest);self.profile[@"cooldown"]=@(cooldown);[self saveProfile];[self updateLiveUI];}}
 - (void)strictChanged:(NSButton *)sender {if(self.focusPhase){sender.state=[self.profile[@"strict"] boolValue];[sender setNeedsDisplay:YES];return;}self.profile[@"strict"]=@(sender.state==NSControlStateValueOn);[self saveProfile];}
 - (void)toggleFocus:(id)sender {
@@ -858,6 +885,11 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     NSInteger focus=self.focusMinutesField&&self.tab==TabFocus?self.focusMinutesField.integerValue:[self.profile[@"focusMinutes"] integerValue];NSInteger rest=self.breakMinutesField&&self.tab==TabFocus?self.breakMinutesField.integerValue:[self.profile[@"breakMinutes"] integerValue];NSInteger cooldown=self.cooldownField&&self.tab==TabFocus?self.cooldownField.integerValue:[self.profile[@"cooldown"] integerValue];
     if(focus<1||focus>240||rest<0||rest>60||cooldown<5||cooldown>300){[self showNotice:@"Check session settings" detail:@"Use 1–240 work minutes, 0–60 break minutes and a 5–300 second cooldown."];return;}
     if(self.tab==TabFocus&&!self.ruleProtection.enabled)[self commitDomains:NO];
+    [self startFocusWithMinutes:focus breaks:rest cooldown:cooldown];
+}
+- (void)startFocusWithMinutes:(NSInteger)focus breaks:(NSInteger)rest cooldown:(NSInteger)cooldown {
+    if(self.focusPhase)return;
+    if(focus<1||focus>240||rest<0||rest>60||cooldown<5||cooldown>300){[self showNotice:@"Check session settings" detail:@"Use 1–240 work minutes, 0–60 break minutes and a 5–300 second cooldown."];return;}
     self.profile[@"focusMinutes"]=@(focus);self.profile[@"breakMinutes"]=@(rest);self.profile[@"cooldown"]=@(cooldown);[self saveProfile];
     self.paperWasOn=self.paperRequested;self.workspaceEngaged=YES;self.paperRequested=[self.profile[@"paperEnabled"] boolValue]||self.paperRequested;self.focusPhase=1;self.focusEnd=[NSDate dateWithTimeIntervalSinceNow:focus*60];self.cooldownUntil=nil;[self saveProfile];
     [self applyAppearance];[self publishWebsitePolicy];[self updateAppearanceControls];[self updateLiveUI];
@@ -899,7 +931,8 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     if(self.testingRestrictions||self.demoMode)return;
     NSMutableArray *grace=[NSMutableArray array];for(NSString *key in self.data.graceExpiry)if([key hasPrefix:@"site:"]&&[self.data graceUntil:key date:NSDate.date])[grace addObject:[key substringFromIndex:5]];
     NSDictionary *p=self.profile;BOOL rules=[self workspaceRulesActive]||self.appLockActive;
-    PWWriteBrowserPolicy(p[@"name"],[p[@"webMode"] integerValue],p[@"domains"],rules,[self.data blockedSitePolicy:NSDate.date],grace);
+    NSString *theme=PWGetInterfaceMode()==PWInterfaceDark?@"dark":PWGetInterfaceMode()==PWInterfaceLight?@"light":@"system";
+    PWWriteBrowserPolicy(p[@"name"],[p[@"webMode"] integerValue],p[@"domains"],rules,[self.data blockedSitePolicy:NSDate.date],grace,theme);
 }
 - (void)connectChrome:(id)sender {
     NSError *error=nil;if(!PWRegisterBrowserHost(&error)){[self showNotice:@"Browser companion" detail:error.localizedDescription?:@"Install a supported Chromium browser, or use Paperwash's built-in browser. Safari and Firefox can use enhanced Accessibility protection."];return;}
@@ -1243,9 +1276,14 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     self.browserStatus.stringValue=PWBrowserConnected()?@"Browser connected":self.inputGuard.running?@"Accessibility active":@"Connect browser";
     self.windDownStatus.stringValue=[self.data.windDown[@"enabled"] boolValue]?[NSString stringWithFormat:@"%@–%@ · %lu apps / %lu sites",self.data.windDown[@"start"],self.data.windDown[@"end"],(unsigned long)[self.data.windDown[@"apps"] count],(unsigned long)[self.data.windDown[@"domains"] count]]:@"Wind-down is off";
     self.lockLabel.stringValue=self.lockedApp?(self.appLockActive?[NSString stringWithFormat:@"%@ · %@",self.lockedApp[@"name"],Clock((NSInteger)ceil(self.appLockEnd.timeIntervalSinceNow))]:self.lockedApp[@"name"]):@"Choose an app to work in";self.appLockButton.enabled=self.lockedApp!=nil;self.appLockChoose.enabled=!self.appLockActive;self.appLockButton.title=self.appLockActive?@"Unlock apps":@"Lock to app";[self.appLockButton setNeedsDisplay:YES];[self.appLockChoose setNeedsDisplay:YES];self.limitText.stringValue=[self limitSummary];
-    NSString *icon=self.appLockActive?@"lock.fill":self.focusPhase?@"timer":active?@"doc.fill":@"doc";self.status.button.image=[NSImage imageWithSystemSymbolName:icon accessibilityDescription:@"Paperwash"];self.status.button.toolTip=[NSString stringWithFormat:@"Paperwash · %@",self.profile[@"name"]];[self updateScreenTimeRows];
+    NSString *icon=self.appLockActive?@"lock.fill":self.focusPhase?@"timer":active?@"doc.fill":@"doc";NSImage *statusImage=[NSImage imageWithSystemSymbolName:icon accessibilityDescription:@"Paperwash"];statusImage.template=YES;self.status.button.image=statusImage;self.status.button.imagePosition=NSImageLeft;
+    NSString *countdown=self.appLockActive?Clock((NSInteger)ceil(self.appLockEnd.timeIntervalSinceNow)):self.focusPhase?Clock(seconds):@"";
+    self.status.button.font=[NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];self.status.button.title=countdown;
+    self.status.button.toolTip=[NSString stringWithFormat:@"Paperwash · %@ · %@  ⌃⌥M",self.profile[@"name"],self.appLockActive?@"App Lock":self.focusPhase==1?@"Focus":self.focusPhase==2?@"Break":paperLabel];
+    [self refreshQuickMenu];[self updateScreenTimeRows];
 }
 - (void)tick:(NSTimer *)timer {
+    if(self.interfaceDark!=PWIsDark())[self refreshInterfaceTheme];
     NSDate *now=NSDate.date;NSTimeInterval elapsed=[now timeIntervalSinceDate:self.lastTick];self.lastTick=now;self.tickCount++;
     NSRunningApplication *foreground=NSWorkspace.sharedWorkspace.frontmostApplication;
     BOOL monitored=PWAppListed(self.data.limits,foreground.bundleIdentifier);
@@ -1280,7 +1318,7 @@ static OSStatus StudioHotkey(EventHandlerCallRef call,EventRef event,void *conte
     if(self.protectLimits&&protectedSession){[self authorize:@"Quit Paperwash and stop active restrictions" completion:^(BOOL allowed){if(allowed)[NSApp terminate:nil];}];return;}
     [NSApp terminate:sender];
 }
-- (void)applicationWillTerminate:(NSNotification *)note {[self.desk save];[self.shield dismiss];[self.inputGuard stop];[self.authContext invalidate];self.focusPhase=0;self.focusEnd=nil;self.workspaceEngaged=NO;self.appLockActive=NO;self.appLockEnd=nil;[self publishWebsitePolicy];[self saveProfile];[self.timer invalidate];[self.paper setActive:NO];if(self.paperKey)UnregisterEventHotKey(self.paperKey);if(self.lockKey)UnregisterEventHotKey(self.lockKey);if(self.colorKey)UnregisterEventHotKey(self.colorKey);if(self.deskKey)UnregisterEventHotKey(self.deskKey);if(self.hotkeyHandler)RemoveEventHandler(self.hotkeyHandler);}
+- (void)applicationWillTerminate:(NSNotification *)note {[self.desk save];[self.shield dismiss];[self.inputGuard stop];[self.authContext invalidate];self.focusPhase=0;self.focusEnd=nil;self.workspaceEngaged=NO;self.appLockActive=NO;self.appLockEnd=nil;[self publishWebsitePolicy];[self saveProfile];[self.timer invalidate];[self.paper setActive:NO];if(self.paperKey)UnregisterEventHotKey(self.paperKey);if(self.lockKey)UnregisterEventHotKey(self.lockKey);if(self.colorKey)UnregisterEventHotKey(self.colorKey);if(self.deskKey)UnregisterEventHotKey(self.deskKey);if(self.quickKey)UnregisterEventHotKey(self.quickKey);if(self.hotkeyHandler)RemoveEventHandler(self.hotkeyHandler);}
 @end
 
 int main(int argc,const char *argv[]){@autoreleasepool{
@@ -1290,7 +1328,7 @@ int main(int argc,const char *argv[]){@autoreleasepool{
     [editMenu addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];[editMenu addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];[editMenu addItem:NSMenuItem.separatorItem];
     [editMenu addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];[editMenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];[editMenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];[editMenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
     NSMenuItem *viewItem=[NSMenuItem new];[mainMenu addItem:viewItem];NSMenu *viewMenu=[[NSMenu alloc]initWithTitle:@"View"];viewItem.submenu=viewMenu;
-    NSMenuItem *palette=[viewMenu addItemWithTitle:@"Find anything" action:@selector(openCommandPalette:) keyEquivalent:@"k"];palette.target=delegate;[viewMenu addItem:NSMenuItem.separatorItem];
+    NSMenuItem *palette=[viewMenu addItemWithTitle:@"Find anything" action:@selector(openCommandPalette:) keyEquivalent:@"k"];palette.target=delegate;NSMenuItem *quick=[viewMenu addItemWithTitle:@"Menu bar controls" action:@selector(openQuickControls:) keyEquivalent:@""];quick.target=delegate;[viewMenu addItem:NSMenuItem.separatorItem];
     NSArray *navNames=@[@"Desk",@"Appearance",@"Focus",@"Screen Time",@"Automation",@"Activity"];NSArray *navTags=@[@(TabDesk),@(TabDisplay),@(TabFocus),@(TabScreenTime),@(TabAutomation),@(TabInsights)];
     for(NSInteger i=0;i<6;i++){NSMenuItem *item=[viewMenu addItemWithTitle:navNames[i] action:@selector(selectTab:) keyEquivalent:[NSString stringWithFormat:@"%ld",(long)i+1]];item.target=delegate;item.tag=[navTags[i] integerValue];}
     app.mainMenu=mainMenu;app.delegate=delegate;[app run];

@@ -35,7 +35,7 @@ int main(int argc,const char *argv[]){@autoreleasepool{
     while(valid){@autoreleasepool{
         NSData *data=[NSData dataWithContentsOfFile:policyPath];NSDictionary *policy=data?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
         if(![policy isKindOfClass:NSDictionary.class]||[policy[@"expires"] doubleValue]<NSDate.date.timeIntervalSince1970||[policy[@"pid"] intValue]<=0||kill([policy[@"pid"] intValue],0)!=0)policy=@{};
-        NSDictionary *message=@{@"active":@([policy[@"active"] boolValue]),@"workspace":policy[@"workspace"]?:@"",@"mode":policy[@"mode"]?:@0,@"domains":policy[@"domains"]?:@[],@"blocked":policy[@"blocked"]?:@{},@"grace":policy[@"grace"]?:@[]};
+        NSDictionary *message=@{@"active":@([policy[@"active"] boolValue]),@"workspace":policy[@"workspace"]?:@"",@"mode":policy[@"mode"]?:@0,@"domains":policy[@"domains"]?:@[],@"blocked":policy[@"blocked"]?:@{},@"grace":policy[@"grace"]?:@[],@"theme":policy[@"theme"]?:@"system"};
         if(![message isEqual:last]){NSData *json=[NSJSONSerialization dataWithJSONObject:message options:0 error:nil];uint32_t length=(uint32_t)json.length;if(!length||!WriteAll(STDOUT_FILENO,&length,sizeof(length))||!WriteAll(STDOUT_FILENO,json.bytes,json.length))break;last=message;}
         [[NSData data] writeToFile:heartbeat options:NSDataWritingAtomic error:nil];
         int result=poll(&input,1,1000);if(result<0&&errno!=EINTR)break;if(result>0&&(input.revents&(POLLHUP|POLLERR)))break;

@@ -1,6 +1,8 @@
 #import <Cocoa/Cocoa.h>
 
 extern NSColor *PWGray(CGFloat value);
+extern NSColor *PWPair(CGFloat light,CGFloat dark);
+extern NSColor *PWOnInk(void);
 extern NSColor *PWCanvas(void);
 extern NSColor *PWPanel(void);
 extern NSColor *PWInk(void);
@@ -8,6 +10,14 @@ extern NSColor *PWMute(void);
 extern NSColor *PWLine(void);
 extern NSColor *PWSoft(void);
 extern NSColor *PWRail(void);
+typedef NS_ENUM(NSInteger, PWInterfaceMode) {
+    PWInterfaceSystem, PWInterfaceLight, PWInterfaceDark
+};
+extern void PWSetInterfaceMode(PWInterfaceMode mode);
+extern PWInterfaceMode PWGetInterfaceMode(void);
+extern NSAppearance *PWInterfaceAppearance(void);
+extern BOOL PWIsDark(void);
+extern void PWRefreshTheme(NSView *view);
 extern NSFont *PWEditorial(CGFloat size);
 extern NSFont *PWEditorialItalic(CGFloat size);
 extern NSImage *PWArt(void);

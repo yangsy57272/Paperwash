@@ -14,6 +14,15 @@ int main(int argc,const char **argv){@autoreleasepool{
     NSDictionary *text=[desk importURL:[NSURL fileURLWithPath:[fixture stringByAppendingPathComponent:@"sample.txt"]]];[desk openReader:text];Check([desk.readerText.string isEqual:@"Example reading.\n"],@"plain text reader");
     [desk openWriter];desk.writerText.string=@"# A test note";[desk textDidChange:[NSNotification notificationWithName:NSTextDidChangeNotification object:desk.writerText]];[desk save];Check([desk.writing[@"text"] isEqual:@"# A test note"],@"Markdown autosave");
     [desk openSketch];Check(desk.inkView!=nil,@"sketchbook view");[desk.sketch addObject:@[@[@.1,@.1],@[@.2,@.4]]];[desk save];[desk undoStroke:nil];Check(desk.sketch.count==0,@"sketch undo");
+    PWSetInterfaceMode(PWInterfaceDark);[desk refreshTheme];
+    Check(PWIsDark()&&[desk.writing[@"text"] isEqual:@"# A test note"],@"theme switch preserves the writer's text");
+    NSRect sketchBounds=desk.inkView.bounds;NSBitmapImageRep *darkSketch=[desk.inkView bitmapImageRepForCachingDisplayInRect:sketchBounds];
+    [desk.inkView cacheDisplayInRect:sketchBounds toBitmapImageRep:darkSketch];
+    Check([[[darkSketch colorAtX:8 y:8] colorUsingColorSpace:NSColorSpace.sRGBColorSpace] redComponent]<.3,@"dark sketch canvas");
+    desk.inkView.exporting=YES;[desk.inkView setNeedsDisplay:YES];
+    NSBitmapImageRep *lightSketch=[desk.inkView bitmapImageRepForCachingDisplayInRect:sketchBounds];[desk.inkView cacheDisplayInRect:sketchBounds toBitmapImageRep:lightSketch];
+    Check([[[lightSketch colorAtX:8 y:8] colorUsingColorSpace:NSColorSpace.sRGBColorSpace] redComponent]>.9,@"sketch exports on light paper in dark mode");
+    desk.inkView.exporting=NO;[desk.inkView setNeedsDisplay:YES];
     [desk openBrowser];Check(desk.web!=nil,@"quiet browser opens");[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.8]];[desk.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://example.invalid"]]];
     NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:4];while(!desk.webGate&&deadline.timeIntervalSinceNow>0)[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.1]];
     NSLog(@"Browser URL=%@, loading=%d, gate=%@, host=%@",desk.web.URL,desk.web.loading,desk.webGate,desk.blockedHost);Check([desk.blockedHost isEqual:@"example.invalid"],@"built-in browser prevents navigation to restricted site");

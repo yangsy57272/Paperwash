@@ -38,7 +38,8 @@ function synchronize(policy, connected) {
       connected, workspace: policy.workspace || '', active: !!rules.length,
       workspaceActive: !!policy.active, mode: policy.mode || 0,
       count: (policy.domains || []).length, domains: policy.domains || [],
-      blocked: policy.blocked || {}, grace: policy.grace || [], error: ''
+      blocked: policy.blocked || {}, grace: policy.grace || [], error: '',
+      theme: ['light', 'dark'].includes(policy.theme) ? policy.theme : 'system'
     });
     await chrome.action.setBadgeText({ text: rules.length ? 'ON' : '' });
     await chrome.action.setBadgeBackgroundColor({ color: '#202020' });

@@ -85,9 +85,9 @@ NSString *PWBrowserHostName(NSRunningApplication *application,BOOL useAccessibil
     id window=AXValueFor(app,kAXFocusedWindowAttribute);NSString *host=nil;if(window){AXUIElementRef el=(__bridge AXUIElementRef)window;host=HostOfValue(AXValueFor(el,kAXDocumentAttribute));if(!host){NSInteger budget=70;host=ToolbarHost(el,7,&budget);}}
     CFRelease(app);return host;
 }
-void PWWriteBrowserPolicy(NSString *workspace,NSInteger mode,NSArray *domains,BOOL active,NSDictionary *blocked,NSArray *grace){
+void PWWriteBrowserPolicy(NSString *workspace,NSInteger mode,NSArray *domains,BOOL active,NSDictionary *blocked,NSArray *grace,NSString *theme){
     NSString *directory=PWApplicationSupportPath();
     if(![NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil])return;
-    NSDictionary *policy=@{@"workspace":workspace?:@"",@"mode":@(mode),@"domains":domains?:@[],@"active":@(active),@"blocked":blocked?:@{},@"grace":grace?:@[],@"expires":@([NSDate.date timeIntervalSince1970]+12),@"pid":@(NSProcessInfo.processInfo.processIdentifier)};
+    NSDictionary *policy=@{@"workspace":workspace?:@"",@"mode":@(mode),@"domains":domains?:@[],@"active":@(active),@"blocked":blocked?:@{},@"grace":grace?:@[],@"theme":theme?:@"system",@"expires":@([NSDate.date timeIntervalSince1970]+12),@"pid":@(NSProcessInfo.processInfo.processIdentifier)};
     NSData *data=[NSJSONSerialization dataWithJSONObject:policy options:0 error:nil];[data writeToFile:PolicyPath() options:NSDataWritingAtomic error:nil];
 }
